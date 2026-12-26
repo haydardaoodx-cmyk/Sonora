@@ -150,15 +150,29 @@ fun SonoraTheme(
 ) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
+    val hourOfDay = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val isDark = when (config.themeMode) {
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.AMOLED -> true
+        ThemeMode.SCHEDULED -> hourOfDay >= 19 || hourOfDay < 7
     }
     val isAmoled = config.themeMode == ThemeMode.AMOLED
 
+    val effectiveUseDynamic = (config.colorSource == ColorSource.SYSTEM || config.useDynamicColor) &&
+        config.colorSource != ColorSource.CUSTOM &&
+        config.colorSource != ColorSource.PALETTE &&
+        config.colorSource != ColorSource.ALBUM_ART
+
+    val resolvedSeedPrimary: Color = when (config.colorSource) {
+        ColorSource.CUSTOM -> Color(config.customSeedArgb.toInt())
+        ColorSource.ALBUM_ART -> albumArtAccent ?: if (isDark) config.seedPalette.primaryDark else config.seedPalette.primaryLight
+        ColorSource.PALETTE -> if (isDark) config.seedPalette.primaryDark else config.seedPalette.primaryLight
+        ColorSource.SYSTEM -> albumArtAccent ?: if (isDark) config.seedPalette.primaryDark else config.seedPalette.primaryLight
+    }
+
     val targetScheme: ColorScheme = when {
-        config.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        effectiveUseDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val base = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             if (isAmoled) {
                 base.copy(
@@ -169,13 +183,13 @@ fun SonoraTheme(
             } else base
         }
         isDark -> buildDarkScheme(
-            primary = albumArtAccent ?: config.seedPalette.primaryDark,
+            primary = resolvedSeedPrimary,
             secondary = config.seedPalette.secondaryDark,
             tertiary = config.seedPalette.tertiaryDark,
             amoled = isAmoled
         )
         else -> buildLightScheme(
-            primary = albumArtAccent ?: config.seedPalette.primaryLight,
+            primary = resolvedSeedPrimary,
             secondary = config.seedPalette.secondaryLight,
             tertiary = config.seedPalette.tertiaryLight
         )

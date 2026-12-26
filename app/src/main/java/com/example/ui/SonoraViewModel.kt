@@ -121,11 +121,14 @@ class SonoraViewModel(
     private val _audioCapabilities = MutableStateFlow<HardwareAudioCapabilities?>(null)
     val audioCapabilities: StateFlow<HardwareAudioCapabilities?> = _audioCapabilities.asStateFlow()
 
+    val hub: SonoraCompanionHub = SonoraCompanionHub(container, appContext, viewModelScope)
+
     private var searchJob: Job? = null
 
     init {
         refreshAudioCapabilities()
         container.playerController.connect()
+        hub.ensureDefaultMoods()
     }
 
     fun setAlbumArtAccent(color: Color?) {
@@ -343,10 +346,39 @@ class SonoraViewModel(
 
     fun setUsbBitPerfect(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.updateAudioPreferences { it.copy(usbBitPerfectEnabled = enabled) } }
+        container.playerController.setBitPerfectMode(enabled)
+    }
+
+    fun setPlaybackParams(speed: Float, pitchSemitones: Float, linkSpeedAndPitch: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.updateAudioPreferences {
+                it.copy(speed = speed, pitchSemitones = pitchSemitones, linkSpeedAndPitch = linkSpeedAndPitch)
+            }
+        }
+        container.playerController.setPlaybackParams(speed, pitchSemitones, linkSpeedAndPitch)
+    }
+
+    fun updateAudioPreferences(transform: (com.example.core.library.data.prefs.AudioPreferences) -> com.example.core.library.data.prefs.AudioPreferences) {
+        viewModelScope.launch { settingsRepo.updateAudioPreferences(transform) }
+    }
+
+    fun updateThemeConfig(transform: (com.example.core.designsystem.ThemeConfig) -> com.example.core.designsystem.ThemeConfig) {
+        viewModelScope.launch { settingsRepo.updateThemeConfig(transform) }
+    }
+
+    fun updateCompanion(transform: (com.example.core.library.data.prefs.CompanionPreferences) -> com.example.core.library.data.prefs.CompanionPreferences) {
+        viewModelScope.launch { settingsRepo.updateCompanion(transform) }
+    }
+
+    fun resumeTrackIfPresent(track: TrackEntity, lastPosMs: Long) {
+        container.playerController.resumeLastPositionIfPresent(track, lastPosMs)
     }
 
     fun resetAudioPreferences() {
         viewModelScope.launch { settingsRepo.resetAudioPreferences() }
+        hub.updateDspConfig { com.example.core.audio.dsp.DspConfig() }
+        container.playerController.setPlaybackParams(1f, 0f, false)
+        container.playerController.setBitPerfectMode(false)
     }
 
     fun setLibraryViewMode(mode: String) {
@@ -355,6 +387,12 @@ class SonoraViewModel(
 
     fun setLibrarySortField(field: String) {
         viewModelScope.launch { settingsRepo.setLibrarySortField(field) }
+    }
+
+    fun setSortForTab(tabKey: String, sortField: String) {
+        viewModelScope.launch {
+            settingsRepo.updateCompanion { it.copy(sortByTab = it.sortByTab + (tabKey to sortField)) }
+        }
     }
 
     class Factory(

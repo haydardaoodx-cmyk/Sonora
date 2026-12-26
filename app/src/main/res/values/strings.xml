@@ -42,7 +42,7 @@
     <string name="home_scan_report">Scan Report</string>
     <string name="home_recently_added">Recently Added</string>
     <string name="home_quick_tools">Studio Tools</string>
-    <string name="home_phase_badge">Phase 2 Playback</string>
+    <string name="home_phase_badge">Sonora Studio</string>
     <string name="home_perm_banner_title">Connect your local music</string>
     <string name="home_perm_banner_body">Grant audio permission to scan songs, albums, folders, and lossless tracks directly from this device.</string>
     <string name="home_empty_title">Ready for your collection</string>
@@ -179,7 +179,7 @@
 
     <!-- About -->
     <string name="about_title">About Sonora</string>
-    <string name="about_privacy_pledge">Zero ads. Zero accounts. Zero analytics. Network access is completely disabled in Phase 1 &amp; 2.</string>
+    <string name="about_privacy_pledge">Zero ads. Zero accounts. Zero analytics. All network features are off by default.</string>
     <string name="about_roadmap">Delivery Roadmap</string>
     <string name="about_phase1_status">Built &amp; Tested</string>
     <string name="about_next_status">Upcoming Phase</string>
@@ -220,4 +220,17 @@
     <string name="np_sleep_waiting">Pausing after this track</string>
     <string name="np_sleep_minutes_fmt">%1$d min</string>
     <string name="np_buffering">Loading…</string>
+
+    <!-- Widgets, Shortcuts & Quick Settings Tile -->
+    <string name="np_play_pause">Play or pause</string>
+    <string name="widget_idle_subtitle">Tap to resume listening</string>
+    <string name="widget_description">Sonora playback controls and now playing display</string>
+    <string name="shortcut_resume">Resume</string>
+    <string name="shortcut_resume_long">Resume playback</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_search_long">Search local library</string>
+    <string name="shortcut_car">Car Mode</string>
+    <string name="shortcut_car_long">Open Car Mode</string>
+    <string name="tile_playing">Playing</string>
+    <string name="tile_paused">Paused</string>
 </resources>

@@ -18,9 +18,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
@@ -62,17 +66,24 @@ enum class SubDestination {
     THEME_STUDIO,
     SCANNER,
     SCAN_REPORT,
+    TAG_EDITOR,
+    SMART_BUILDER,
+    LYRICS,
+    STATS_BACKUP,
+    CAR_MODE,
+    ALARMS,
+    SCROBBLE_AUTOMATION,
     ABOUT
 }
 
 private data class SettingsSectionEntry(
     val id: String,
-    val titleRes: Int,
+    val titleRes: Int? = null,
+    val titleText: String? = null,
     val summary: String,
     val icon: ImageVector,
     val advancedOnly: Boolean = false,
-    val target: SubDestination? = null,
-    val phaseTag: String? = null
+    val target: SubDestination
 )
 
 @Composable
@@ -86,18 +97,22 @@ fun MoreScreen(
 
     val sections = remember {
         listOf(
-            SettingsSectionEntry("audio", R.string.settings_sec_audio, "Sample rate, USB bit-perfect check & DSP math", Icons.Rounded.GraphicEq, target = SubDestination.AUDIO_ENGINE),
-            SettingsSectionEntry("playback", R.string.settings_sec_playback, "Gapless, crossfade & ReplayGain preferences", Icons.Rounded.PlayCircle, target = SubDestination.AUDIO_ENGINE, phaseTag = "Phase 2/5"),
-            SettingsSectionEntry("library", R.string.settings_sec_library, "Folders, .nomedia rules & scan thresholds", Icons.Rounded.LibraryMusic, target = SubDestination.SCANNER),
-            SettingsSectionEntry("report", R.string.report_title, "Added, changed, moved, missing & unreadable files", Icons.Rounded.Assessment, target = SubDestination.SCAN_REPORT),
-            SettingsSectionEntry("appearance", R.string.settings_sec_appearance, "Palette, AMOLED, corners, blur & motion", Icons.Rounded.Palette, target = SubDestination.THEME_STUDIO),
-            SettingsSectionEntry("now_playing", R.string.settings_sec_now_playing, "Layouts, seek bar style & editor", Icons.Rounded.Tune, phaseTag = "Phase 2/6"),
-            SettingsSectionEntry("gestures", R.string.settings_sec_gestures, "Remappable swipes, double-tap & haptics", Icons.Rounded.Gesture, advancedOnly = true, phaseTag = "Phase 6"),
-            SettingsSectionEntry("lyrics", R.string.settings_sec_lyrics, "Synced LRC, RTL & offset tools", Icons.Rounded.Lyrics, phaseTag = "Phase 7"),
-            SettingsSectionEntry("notifications", R.string.settings_sec_notifications, "Lock screen controls & home widgets", Icons.Rounded.Notifications, phaseTag = "Phase 2/7"),
-            SettingsSectionEntry("backup", R.string.settings_sec_backup, "Single-file backup & restore with preview", Icons.Rounded.Backup, advancedOnly = true, phaseTag = "Phase 7"),
-            SettingsSectionEntry("privacy", R.string.settings_sec_privacy, "Offline-only, zero ads, zero tracking", Icons.Rounded.Security, target = SubDestination.ABOUT),
-            SettingsSectionEntry("about", R.string.settings_sec_about, "Roadmap, architecture & build info", Icons.Rounded.Info, target = SubDestination.ABOUT)
+            SettingsSectionEntry("audio", titleRes = R.string.settings_sec_audio, summary = "EQ, AutoEq, DSP, spatial, reverb, limiter & USB DAC", icon = Icons.Rounded.GraphicEq, target = SubDestination.AUDIO_ENGINE),
+            SettingsSectionEntry("playback", titleRes = R.string.settings_sec_playback, summary = "Gapless, crossfade curves, ReplayGain, speed & pitch", icon = Icons.Rounded.PlayCircle, target = SubDestination.AUDIO_ENGINE),
+            SettingsSectionEntry("library", titleRes = R.string.settings_sec_library, summary = "Folders, .nomedia rules & scan thresholds", icon = Icons.Rounded.LibraryMusic, target = SubDestination.SCANNER),
+            SettingsSectionEntry("report", titleRes = R.string.report_title, summary = "Added, changed, moved, missing & unreadable files", icon = Icons.Rounded.Assessment, target = SubDestination.SCAN_REPORT),
+            SettingsSectionEntry("tag_editor", titleText = "Tag Editor & Health", summary = "Safe metadata edits, Arabic repair, duplicates & undo", icon = Icons.Rounded.Edit, target = SubDestination.TAG_EDITOR),
+            SettingsSectionEntry("smart_playlists", titleText = "Smart Playlist Builder", summary = "Nested AND/OR/NOT rules with live library preview", icon = Icons.Rounded.AutoAwesome, target = SubDestination.SMART_BUILDER),
+            SettingsSectionEntry("appearance", titleRes = R.string.settings_sec_appearance, summary = "Theme Studio, import/export, AMOLED, blur & motion", icon = Icons.Rounded.Palette, target = SubDestination.THEME_STUDIO),
+            SettingsSectionEntry("now_playing", titleRes = R.string.settings_sec_now_playing, summary = "6 layouts, seek bar styles, visualizers & element editor", icon = Icons.Rounded.Tune, target = SubDestination.THEME_STUDIO),
+            SettingsSectionEntry("gestures", titleRes = R.string.settings_sec_gestures, summary = "Remappable swipes, double-tap & haptics", icon = Icons.Rounded.Gesture, advancedOnly = true, target = SubDestination.THEME_STUDIO),
+            SettingsSectionEntry("lyrics", titleRes = R.string.settings_sec_lyrics, summary = "Synced LRC, RTL, translations & tap-to-sync editor", icon = Icons.Rounded.Lyrics, target = SubDestination.LYRICS),
+            SettingsSectionEntry("car_mode", titleText = "Car Mode", summary = "High-contrast oversized controls for safe driving", icon = Icons.Rounded.DirectionsCar, target = SubDestination.CAR_MODE),
+            SettingsSectionEntry("alarms", titleText = "Playlist Alarms", summary = "Scheduled wake-up playback with gradual fade-in", icon = Icons.Rounded.Alarm, target = SubDestination.ALARMS),
+            SettingsSectionEntry("scrobble", titleText = "Scrobbling & Automation", summary = "Offline queue (off by default) & Tasker intents", icon = Icons.Rounded.Notifications, advancedOnly = true, target = SubDestination.SCROBBLE_AUTOMATION),
+            SettingsSectionEntry("backup", titleRes = R.string.settings_sec_backup, summary = "Listening stats, recaps, CSV/JSON & full backup", icon = Icons.Rounded.Backup, target = SubDestination.STATS_BACKUP),
+            SettingsSectionEntry("privacy", titleRes = R.string.settings_sec_privacy, summary = "Offline-first, zero ads, network features off by default", icon = Icons.Rounded.Security, target = SubDestination.ABOUT),
+            SettingsSectionEntry("about", titleRes = R.string.settings_sec_about, summary = "Phases 1–8 status, architecture & honest limitations", icon = Icons.Rounded.Info, target = SubDestination.ABOUT)
         )
     }
 
@@ -180,9 +195,7 @@ fun MoreScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.large)
-                        .clickable(enabled = item.target != null) {
-                            item.target?.let(onNavigate)
-                        }
+                        .clickable { onNavigate(item.target) }
                         .testTag("settings_item_${item.id}")
                 ) {
                     Row(
@@ -193,51 +206,33 @@ fun MoreScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(MaterialTheme.shapes.small)
-                                .background(
-                                    if (item.target != null) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHighest
-                                ),
+                                .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = null,
-                                tint = if (item.target != null) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(item.titleRes),
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                item.phaseTag?.let { tag ->
-                                    Text(
-                                        text = tag,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                            Text(
+                                text = item.titleRes?.let { stringResource(it) } ?: item.titleText.orEmpty(),
+                                style = MaterialTheme.typography.titleSmall
+                            )
                             Text(
                                 text = item.summary,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (item.target != null) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

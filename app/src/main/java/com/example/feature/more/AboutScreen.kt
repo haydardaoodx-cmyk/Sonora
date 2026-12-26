@@ -41,12 +41,12 @@ fun AboutScreen(onBack: () -> Unit) {
     val phases = listOf(
         "Architecture, design system, permissions, scanner & Room FTS database",
         "Media3 playback service, queue, notification, mini player & Now Playing",
-        "Advanced library browsing, multi-select, fast scroller & playlists",
-        "Tag editor, ratings, custom tags, notes, moods & smart playlists",
-        "Native C++/Oboe DSP, parametric EQ, ReplayGain, crossfade & USB DAC",
-        "Dynamic art theming, blur depth, animations, layout editor & visualizers",
-        "Synced RTL lyrics, statistics, widgets, Android Auto & single-file backup",
-        "Casting, Wear OS, auto-mix, performance & accessibility passes"
+        "Advanced library tabs, reorder/hide, fast scroller, multi-select & M3U/PLS/XSPF",
+        "Safe tag editor, Arabic repair, health/duplicates, ratings, tags, moods, notes & smart playlists",
+        "32-bit float DSP AudioProcessor, 10/15/31-band EQ, AutoEq, spatial, reverb, limiter, speed/pitch & USB DAC",
+        "Theme Studio import/export, 6 Now Playing layouts, 4 seek styles, remappable gestures & FFT visualizers",
+        "Synced RTL lyrics + sync editor, listening stats/recaps, home mixes, widget, QS tile, shortcuts, Auto & backup",
+        "Car mode, play similar, auto-mix, WAV ringtone cutter, lecture bookmarks, alarms & offline scrobble/intents"
     )
 
     Scaffold(
@@ -85,7 +85,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         VinylSonicEmblem(size = 88.dp)
                         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall)
                         Text(stringResource(R.string.tagline), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        QualityBadge("v1.0 · Phase 2", highlight = true)
+                        QualityBadge("v1.0 · Phases 1–8", highlight = true)
                     }
                 }
 
@@ -118,10 +118,8 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
 
                 itemsIndexed(phases) { idx, desc ->
-                    val isBuilt = idx <= 1
                     Surface(
-                        color = if (isBuilt) MaterialTheme.colorScheme.surfaceContainer
-                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -136,13 +134,32 @@ fun AboutScreen(onBack: () -> Unit) {
                             ) {
                                 Text("Phase ${idx + 1}", style = MaterialTheme.typography.titleSmall)
                                 QualityBadge(
-                                    label = if (isBuilt) stringResource(R.string.about_phase1_status)
-                                    else stringResource(R.string.about_next_status),
-                                    highlight = isBuilt
+                                    label = stringResource(R.string.about_phase1_status),
+                                    highlight = true
                                 )
                             }
                             Text(
                                 desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Honest Scope & Limitations", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "DSP runs in pure Kotlin 32-bit float inside Media3's AudioSink (no C++/Oboe/FFmpeg native binaries bundled). Exotic codecs requiring native decoders (DSD DoP, APE, MPC, TTA, WMA, MOD, MIDI), convolution IR loading, Chromecast/DLNA, Wear OS companion, and live HTTP APIs (MusicBrainz, CoverArt, Last.fm/ListenBrainz, online lyrics) are intentionally excluded to stay reliable, lightweight, and strictly offline-first.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

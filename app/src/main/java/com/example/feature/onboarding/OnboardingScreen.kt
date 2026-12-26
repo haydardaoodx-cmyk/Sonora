@@ -434,6 +434,7 @@ private fun SetupStep(
                             ThemeMode.LIGHT -> stringResource(R.string.theme_mode_light)
                             ThemeMode.DARK -> stringResource(R.string.theme_mode_dark)
                             ThemeMode.AMOLED -> stringResource(R.string.theme_mode_amoled)
+                            ThemeMode.SCHEDULED -> "Auto"
                         },
                         maxLines = 1
                     )

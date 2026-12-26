@@ -3,43 +3,53 @@ package com.example.feature.more
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -47,317 +57,437 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.audio.AudioMath
 import com.example.core.audio.HardwareAudioCapabilities
-import com.example.core.designsystem.SonoraMonoFont
+import com.example.core.audio.dsp.DspConfig
+import com.example.core.audio.dsp.SonoraDspRuntime
 import com.example.core.library.data.prefs.AudioPreferences
-import com.example.core.ui.QualityBadge
-import com.example.core.ui.StatTile
+import com.example.core.library.data.db.EqPresetEntity
+import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.pow
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AudioEngineScreen(
-    capabilities: HardwareAudioCapabilities?,
     audioPreferences: AudioPreferences,
+    dspConfig: DspConfig,
+    presets: List<EqPresetEntity>,
+    capabilities: HardwareAudioCapabilities?,
+    onUpdateDsp: ((DspConfig) -> DspConfig) -> Unit,
+    onSavePreset: (name: String, assignType: String, assignKey: String) -> Unit,
+    onApplyPreset: (EqPresetEntity) -> Unit,
+    onDeletePreset: (Long) -> Unit,
+    onImportAutoEq: (String, String) -> Unit,
+    onSetGapless: (Boolean) -> Unit,
+    onSetCrossfadeMs: (Int) -> Unit,
+    onSetCrossfadeCurve: (String) -> Unit,
+    onSetReplayGainMode: (String) -> Unit,
+    onSetResamplerQuality: (String) -> Unit,
+    onSetUsbBitPerfect: (Boolean) -> Unit,
+    onSetPlaybackParams: (Float, Float, Boolean) -> Unit,
+    onResetAudio: () -> Unit,
     onBack: () -> Unit,
-    onRefreshCapabilities: () -> Unit,
-    onGaplessChange: (Boolean) -> Unit,
-    onCrossfadeChange: (Int) -> Unit,
-    onReplayGainModeChange: (String) -> Unit,
-    onUsbBitPerfectChange: (Boolean) -> Unit,
-    onReset: () -> Unit
+    modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onBack)
+    BackHandler { onBack() }
 
-    // Interactive DSP math demo bands driving real RBJ biquad magnitude curve
-    var lowGain by remember { mutableFloatStateOf(2.5f) }
-    var midGain by remember { mutableFloatStateOf(-1.2f) }
-    var highGain by remember { mutableFloatStateOf(3.0f) }
+    DisposableEffect(Unit) {
+        SonoraDspRuntime.visualizerActive = true
+        onDispose { SonoraDspRuntime.visualizerActive = false }
+    }
+    val spectrum by SonoraDspRuntime.spectrum.collectAsStateWithLifecycle()
 
-    val eqBands = remember(lowGain, midGain, highGain) {
-        listOf(
-            AudioMath.EqBand(AudioMath.FilterType.LOW_SHELF, freqHz = 95.0, gainDb = lowGain.toDouble(), q = 0.75),
-            AudioMath.EqBand(AudioMath.FilterType.PEAKING, freqHz = 900.0, gainDb = midGain.toDouble(), q = 1.2),
-            AudioMath.EqBand(AudioMath.FilterType.HIGH_SHELF, freqHz = 8500.0, gainDb = highGain.toDouble(), q = 0.8)
-        )
+    var showAutoEqDialog by remember { mutableStateOf(false) }
+    var autoEqText by remember { mutableStateOf("") }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
+    var presetAssignType by remember { mutableStateOf("none") }
+    var presetAssignKey by remember { mutableStateOf("") }
+
+    val responseBands = remember(dspConfig) {
+        buildList {
+            if (dspConfig.eqEnabled) {
+                val freqs = DspConfig.frequenciesForBandCount(dspConfig.eqBandCount)
+                freqs.forEachIndexed { idx, f ->
+                    val g = dspConfig.eqGainsDb.getOrElse(idx) { 0f }.toDouble()
+                    if (abs(g) > 0.05) add(AudioMath.EqBand(AudioMath.FilterType.PEAKING, f, g, if (dspConfig.eqBandCount == 31) 4.3 else 1.41))
+                }
+            }
+            if (dspConfig.parametricEnabled) addAll(dspConfig.parametricBands)
+            if (dspConfig.shelvesEnabled) {
+                if (abs(dspConfig.bassDb) > 0.05f) add(AudioMath.EqBand(AudioMath.FilterType.LOW_SHELF, 95.0, dspConfig.bassDb.toDouble(), 0.71))
+                if (abs(dspConfig.trebleDb) > 0.05f) add(AudioMath.EqBand(AudioMath.FilterType.HIGH_SHELF, 8500.0, dspConfig.trebleDb.toDouble(), 0.71))
+            }
+        }
+    }
+
+    val curvePoints = remember(responseBands) {
+        List(48) { idx ->
+            val f = 20.0 * 1000.0.pow(idx / 47.0)
+            AudioMath.compositeResponseDb(responseBands, f, 48000.0).toFloat()
+        }
     }
 
     Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.audio_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("audio_back_button")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back_cd))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = onRefreshCapabilities) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh hardware info")
-                    }
-                    TextButton(onClick = onReset) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = null)
+                    FilterChip(
+                        selected = dspConfig.abCompareOriginal,
+                        onClick = { onUpdateDsp { it.copy(abCompareOriginal = !it.abCompareOriginal) } },
+                        leadingIcon = { Icon(Icons.Rounded.CompareArrows, null) },
+                        label = { Text(if (dspConfig.abCompareOriginal) "A: Orig" else "B: DSP") }
+                    )
+                    IconButton(onClick = onResetAudio, modifier = Modifier.testTag("audio_reset_button")) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset audio")
                     }
                 }
             )
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 680.dp),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item {
-                    Text(stringResource(R.string.audio_hw_title), style = MaterialTheme.typography.titleMedium)
+            // Honest live Signal Path card
+            item {
+                val activeStages = if (SonoraDspRuntime.bitPerfectBypassActive) {
+                    listOf("USB Direct Bit-Perfect (DSP Bypassed)")
+                } else dspConfig.activeStageLabels()
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Signal Path", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Source → Media3 Decoder → ${SonoraDspRuntime.lastSampleRateHz} Hz / ${SonoraDspRuntime.lastChannelCount}ch → " +
+                                (if (activeStages.isEmpty()) "32-bit Float Pass-through" else activeStages.joinToString(" → ")) +
+                                " → ${capabilities?.outputDevices?.firstOrNull()?.name ?: "AudioTrack"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            "Note: Pure Kotlin/Media3 32-bit float DSP runs natively with zero NDK overhead. Native FFmpeg/Oboe decoders (DSD DoP, WMA, APE, MOD, MIDI, convolution IR) are not bundled.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                if (capabilities != null) {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatTile(
-                                "${capabilities.nativeSampleRateHz / 1000.0} kHz",
-                                stringResource(R.string.audio_sample_rate),
-                                Modifier.weight(1f)
+            }
+
+            // Live EQ Response Curve + FFT Spectrum overlay
+            item {
+                val accent = MaterialTheme.colorScheme.primary
+                val grid = MaterialTheme.colorScheme.outlineVariant
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Canvas(Modifier.fillMaxWidth().height(150.dp).padding(16.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        val midY = h / 2f
+                        drawLine(grid, Offset(0f, midY), Offset(w, midY), strokeWidth = 1f)
+                        // Spectrum bars behind curve
+                        val barW = w / spectrum.size.coerceAtLeast(1)
+                        spectrum.forEachIndexed { idx, mag ->
+                            val bh = (mag * h * 0.7f).coerceAtLeast(2f)
+                            drawRect(
+                                color = accent.copy(alpha = 0.16f),
+                                topLeft = Offset(idx * barW, h - bh),
+                                size = androidx.compose.ui.geometry.Size(barW - 2f, bh)
                             )
-                            StatTile(
-                                "${capabilities.framesPerBuffer}",
-                                stringResource(R.string.audio_frames),
-                                Modifier.weight(1f)
+                        }
+                        // RBJ response curve
+                        val path = Path()
+                        curvePoints.forEachIndexed { idx, db ->
+                            val x = idx * (w / (curvePoints.size - 1))
+                            val y = midY - (db.coerceIn(-15f, 15f) / 15f) * (h * 0.44f)
+                            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(path, accent, style = Stroke(width = 4f, cap = StrokeCap.Round))
+                    }
+                }
+            }
+
+            // Presets & AutoEq
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { showSavePresetDialog = true }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.Save, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save Preset")
+                    }
+                    OutlinedButton(onClick = { showAutoEqDialog = true }, modifier = Modifier.weight(1f)) {
+                        Text("Import AutoEq")
+                    }
+                }
+            }
+            if (presets.isNotEmpty()) {
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(presets, key = { it.id }) { p ->
+                            AssistChip(
+                                onClick = { onApplyPreset(p) },
+                                label = { Text(if (p.assignType != "none") "${p.name} (${p.assignType})" else p.name) },
+                                trailingIcon = {
+                                    IconButton(onClick = { onDeletePreset(p.id) }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete preset")
+                                    }
+                                }
                             )
                         }
                     }
-                    item {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = MaterialTheme.shapes.large,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    stringResource(R.string.audio_usb_bitperfect),
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                QualityBadge(
-                                    label = if (capabilities.supportsAndroid14MixerApi) "Available (API 34+)" else "OS < Android 14",
-                                    highlight = capabilities.supportsAndroid14MixerApi
+                }
+            }
+
+            // Preamp & Global Bypass
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Master DSP & Preamp", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Switch(checked = !dspConfig.globalBypass, onCheckedChange = { on -> onUpdateDsp { it.copy(globalBypass = !on) } })
+                        }
+                        Text("Preamp: ${"%+.1f".format(dspConfig.preampDb)} dB", style = MaterialTheme.typography.labelSmall)
+                        Slider(
+                            value = dspConfig.preampDb,
+                            onValueChange = { v -> onUpdateDsp { it.copy(preampDb = v) } },
+                            valueRange = -12f..12f
+                        )
+                    }
+                }
+            }
+
+            // Graphic EQ (10 / 15 / 31 bands)
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Graphic EQ", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Switch(checked = dspConfig.eqEnabled, onCheckedChange = { on -> onUpdateDsp { it.copy(eqEnabled = on) } })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(10, 15, 31).forEach { count ->
+                                FilterChip(
+                                    selected = dspConfig.eqBandCount == count,
+                                    onClick = { onUpdateDsp { it.copy(eqBandCount = count, eqGainsDb = List(count) { 0f }) } },
+                                    label = { Text("$count-band") }
                                 )
                             }
                         }
-                    }
-
-                    // Connected Output Devices
-                    item {
-                        Text(stringResource(R.string.audio_devices), style = MaterialTheme.typography.titleSmall)
-                    }
-                    items(capabilities.outputDevices, key = { it.id }) { dev ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(dev.name, style = MaterialTheme.typography.titleSmall)
-                                    QualityBadge(dev.typeLabel, highlight = dev.supportsUsbBitPerfectApi)
-                                }
+                        val freqs = DspConfig.frequenciesForBandCount(dspConfig.eqBandCount)
+                        freqs.forEachIndexed { idx, freq ->
+                            val gain = dspConfig.eqGainsDb.getOrElse(idx) { 0f }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                 Text(
-                                    text = if (dev.sampleRatesHz.isEmpty()) "Mixer-managed sample rate"
-                                    else "Supported: ${dev.sampleRatesHz.joinToString { "${it / 1000.0}k" }}",
+                                    if (freq >= 1000) "${"%.1f".format(freq / 1000)}k" else "${freq.toInt()}",
                                     style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.width(42.dp)
+                                )
+                                Slider(
+                                    value = gain,
+                                    onValueChange = { v ->
+                                        onUpdateDsp { cfg ->
+                                            val list = cfg.eqGainsDb.toMutableList()
+                                            if (idx in list.indices) list[idx] = v
+                                            cfg.copy(eqGainsDb = list)
+                                        }
+                                    },
+                                    valueRange = -12f..12f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text("%+.1f".format(gain), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(42.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tone Shelves, Spatial, Reverb, Dynamics, Dither
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Bass & Treble Shelves", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Switch(checked = dspConfig.shelvesEnabled, onCheckedChange = { on -> onUpdateDsp { it.copy(shelvesEnabled = on) } })
+                        }
+                        Text("Bass Shelf: ${"%+.1f".format(dspConfig.bassDb)} dB", style = MaterialTheme.typography.labelSmall)
+                        Slider(dspConfig.bassDb, { v -> onUpdateDsp { it.copy(bassDb = v) } }, valueRange = -10f..10f)
+                        Text("Treble Shelf: ${"%+.1f".format(dspConfig.trebleDb)} dB", style = MaterialTheme.typography.labelSmall)
+                        Slider(dspConfig.trebleDb, { v -> onUpdateDsp { it.copy(trebleDb = v) } }, valueRange = -10f..10f)
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Spatial, Crossfeed & Balance", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Switch(checked = dspConfig.spatialEnabled, onCheckedChange = { on -> onUpdateDsp { it.copy(spatialEnabled = on) } })
+                        }
+                        Text("Stereo Width: ${"%.2f".format(dspConfig.stereoWidth)}", style = MaterialTheme.typography.labelSmall)
+                        Slider(dspConfig.stereoWidth, { v -> onUpdateDsp { it.copy(stereoWidth = v) } }, valueRange = 0f..2f)
+                        Text("Crossfeed: ${(dspConfig.crossfeedAmount * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                        Slider(dspConfig.crossfeedAmount, { v -> onUpdateDsp { it.copy(crossfeedAmount = v) } }, valueRange = 0f..1f)
+                        Text("Balance: ${"%+.2f".format(dspConfig.balance)}", style = MaterialTheme.typography.labelSmall)
+                        Slider(dspConfig.balance, { v -> onUpdateDsp { it.copy(balance = v) } }, valueRange = -1f..1f)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(dspConfig.mono, { onUpdateDsp { it.copy(mono = !it.mono) } }, label = { Text("Mono") })
+                            FilterChip(dspConfig.channelSwap, { onUpdateDsp { it.copy(channelSwap = !it.channelSwap) } }, label = { Text("Swap L/R") })
+                        }
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Algorithmic Reverb", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Switch(checked = dspConfig.reverbEnabled, onCheckedChange = { on -> onUpdateDsp { it.copy(reverbEnabled = on) } })
+                        }
+                        Text("Mix: ${(dspConfig.reverbMix * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                        Slider(dspConfig.reverbMix, { v -> onUpdateDsp { it.copy(reverbMix = v) } }, valueRange = 0f..0.5f)
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Compressor & Soft Limiter", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Switch(checked = dspConfig.dynamicsEnabled, onCheckedChange = { on -> onUpdateDsp { it.copy(dynamicsEnabled = on) } })
+                        }
+                        Text("Ratio: ${"%.1f".format(dspConfig.compressorRatio)}:1 · Threshold ${dspConfig.compressorThresholdDb.toInt()} dB", style = MaterialTheme.typography.labelSmall)
+                        Slider(dspConfig.compressorThresholdDb, { v -> onUpdateDsp { it.copy(compressorThresholdDb = v) } }, valueRange = -36f..-3f)
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("TPDF Dither (16-bit)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Switch(checked = dspConfig.ditherEnabled, onCheckedChange = { on -> onUpdateDsp { it.copy(ditherEnabled = on) } })
+                        }
+                    }
+                }
+            }
+
+            // Speed & Pitch
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Speed & Pitch", style = MaterialTheme.typography.titleMedium)
+                        Text("Speed: ${"%.2f".format(audioPreferences.speed)}x", style = MaterialTheme.typography.labelSmall)
+                        Slider(
+                            value = audioPreferences.speed,
+                            onValueChange = { s -> onSetPlaybackParams(s, audioPreferences.pitchSemitones, audioPreferences.linkSpeedAndPitch) },
+                            valueRange = 0.25f..4.0f
+                        )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Link Speed & Pitch", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = audioPreferences.linkSpeedAndPitch,
+                                onCheckedChange = { link -> onSetPlaybackParams(audioPreferences.speed, audioPreferences.pitchSemitones, link) }
+                            )
+                        }
+                        if (!audioPreferences.linkSpeedAndPitch) {
+                            Text("Pitch Shift: ${"%+.1f".format(audioPreferences.pitchSemitones)} semitones", style = MaterialTheme.typography.labelSmall)
+                            Slider(
+                                value = audioPreferences.pitchSemitones,
+                                onValueChange = { p -> onSetPlaybackParams(audioPreferences.speed, p, false) },
+                                valueRange = -12f..12f
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Playback transitions, ReplayGain, USB Bit-Perfect
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Gapless Playback", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Switch(checked = audioPreferences.gaplessEnabled, onCheckedChange = onSetGapless)
+                        }
+                        Text("Crossfade: ${audioPreferences.crossfadeMs / 1000f}s", style = MaterialTheme.typography.labelSmall)
+                        Slider(audioPreferences.crossfadeMs.toFloat(), { onSetCrossfadeMs(it.toInt()) }, valueRange = 0f..12000f)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("equal_power", "linear", "exp").forEach { curve ->
+                                FilterChip(audioPreferences.crossfadeCurve == curve, { onSetCrossfadeCurve(curve) }, label = { Text(curve.replace("_", " ")) })
+                            }
+                        }
+                        Text("ReplayGain / Loudness Mode", style = MaterialTheme.typography.labelSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("off", "track", "album", "smart").forEach { mode ->
+                                FilterChip(audioPreferences.replayGainMode == mode, { onSetReplayGainMode(mode) }, label = { Text(mode) })
+                            }
+                        }
+                        Text("Resampler Quality", style = MaterialTheme.typography.labelSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("standard", "high", "ultra").forEach { q ->
+                                FilterChip(audioPreferences.resamplerQuality == q, { onSetResamplerQuality(q) }, label = { Text(q) })
+                            }
+                        }
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("USB DAC Bit-Perfect (Android 14+)", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (capabilities?.supportsAndroid14MixerApi == true && capabilities.outputDevices.any { it.supportsUsbBitPerfectApi })
+                                        "Mixer supported. Enabling honestly bypasses DSP when a USB DAC is attached."
+                                    else "Not supported on this device/output (API 34+ USB DAC required).",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Switch(checked = audioPreferences.usbBitPerfectEnabled, onCheckedChange = onSetUsbBitPerfect)
                         }
                     }
-                }
-
-                // Real RBJ Biquad EQ Frequency Response Curve Preview
-                item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.extraLarge,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(stringResource(R.string.audio_eq_preview), style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                stringResource(R.string.audio_eq_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            BiquadCurveCanvas(
-                                bands = eqBands,
-                                lineColor = MaterialTheme.colorScheme.primary,
-                                gridColor = MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(140.dp)
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("20 Hz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("1 kHz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("20 kHz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            BandSlider("Low Shelf (95 Hz)", lowGain) { lowGain = it }
-                            BandSlider("Mid Peak (900 Hz)", midGain) { midGain = it }
-                            BandSlider("High Shelf (8.5 kHz)", highGain) { highGain = it }
-                        }
-                    }
-                }
-
-                // Phase 2/5 saved audio engine preferences
-                item {
-                    ToggleRowCard(
-                        title = stringResource(R.string.audio_gapless),
-                        description = "Seamless track transitions with zero added silence.",
-                        checked = audioPreferences.gaplessEnabled,
-                        onCheckedChange = onGaplessChange,
-                        testTag = "audio_gapless_toggle"
-                    )
-                }
-                item {
-                    SliderRowCard(
-                        title = stringResource(R.string.audio_crossfade),
-                        valueLabel = "${audioPreferences.crossfadeMs / 1000f}s",
-                        value = audioPreferences.crossfadeMs.toFloat(),
-                        range = 0f..15000f,
-                        onValueChange = { onCrossfadeChange((it.toInt() / 500) * 500) }
-                    )
-                }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.audio_replaygain), style = MaterialTheme.typography.titleSmall)
-                        val modes = listOf("off", "track", "album", "smart")
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            modes.forEachIndexed { idx, mode ->
-                                SegmentedButton(
-                                    selected = audioPreferences.replayGainMode == mode,
-                                    onClick = { onReplayGainModeChange(mode) },
-                                    shape = SegmentedButtonDefaults.itemShape(idx, modes.size)
-                                ) {
-                                    Text(mode.replaceFirstChar { it.uppercase() }, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
-                }
-                item {
-                    ToggleRowCard(
-                        title = stringResource(R.string.audio_usb_bitperfect),
-                        description = "When enabled on Android 14+ USB DACs, bypasses all DSP honestly.",
-                        checked = audioPreferences.usbBitPerfectEnabled,
-                        onCheckedChange = onUsbBitPerfectChange,
-                        testTag = "audio_bitperfect_toggle"
-                    )
                 }
             }
         }
     }
-}
 
-@Composable
-private fun BandSlider(label: String, valueDb: Float, onChange: (Float) -> Unit) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(label, style = MaterialTheme.typography.labelMedium)
-            Text(
-                String.format("%+.1f dB", valueDb),
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = SonoraMonoFont),
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        Slider(value = valueDb, onValueChange = onChange, valueRange = -12f..12f)
-    }
-}
-
-@Composable
-private fun BiquadCurveCanvas(
-    bands: List<AudioMath.EqBand>,
-    lineColor: Color,
-    gridColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val midY = h / 2f
-        val maxDb = 14.0
-
-        // Horizontal grid lines (-12, 0, +12 dB)
-        listOf(-12.0, -6.0, 0.0, 6.0, 12.0).forEach { db ->
-            val y = (midY - (db / maxDb) * (h * 0.44f)).toFloat()
-            drawLine(
-                color = if (db == 0.0) gridColor else gridColor.copy(alpha = 0.4f),
-                start = Offset(0f, y),
-                end = Offset(w, y),
-                strokeWidth = if (db == 0.0) 1.5f else 1f
-            )
-        }
-
-        // Compute log-frequency curve from 20 Hz to 20,000 Hz
-        val steps = 96
-        val logMin = log10(20.0)
-        val logMax = log10(20000.0)
-        val curvePath = Path()
-        val fillPath = Path()
-
-        for (i in 0..steps) {
-            val frac = i.toFloat() / steps
-            val freq = 10.0.pow(logMin + frac * (logMax - logMin))
-            val db = AudioMath.compositeResponseDb(bands, freq, 48000.0).coerceIn(-maxDb, maxDb)
-            val x = frac * w
-            val y = (midY - (db / maxDb) * (h * 0.44f)).toFloat()
-            if (i == 0) {
-                curvePath.moveTo(x, y)
-                fillPath.moveTo(x, midY)
-                fillPath.lineTo(x, y)
-            } else {
-                curvePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
-            }
-        }
-        fillPath.lineTo(w, midY)
-        fillPath.close()
-
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                listOf(lineColor.copy(alpha = 0.25f), Color.Transparent)
-            )
+    if (showAutoEqDialog) {
+        AlertDialog(
+            onDismissRequest = { showAutoEqDialog = false },
+            title = { Text("Import AutoEq Profile") },
+            text = {
+                OutlinedTextField(
+                    value = autoEqText,
+                    onValueChange = { autoEqText = it },
+                    label = { Text("Paste ParametricEQ.txt contents") },
+                    minLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (autoEqText.isNotBlank()) onImportAutoEq(autoEqText, "AutoEq Headphone")
+                    autoEqText = ""
+                    showAutoEqDialog = false
+                }) { Text("Import") }
+            },
+            dismissButton = { TextButton(onClick = { showAutoEqDialog = false }) { Text("Cancel") } }
         )
-        drawPath(
-            path = curvePath,
-            color = lineColor,
-            style = Stroke(width = 4f, cap = StrokeCap.Round)
+    }
+
+    if (showSavePresetDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavePresetDialog = false },
+            title = { Text("Save EQ / DSP Preset") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(presetName, { presetName = it }, label = { Text("Preset name") }, singleLine = true)
+                    Text("Auto-assign (optional):", style = MaterialTheme.typography.labelSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("none", "device", "album", "artist", "genre").forEach { t ->
+                            FilterChip(presetAssignType == t, { presetAssignType = t }, label = { Text(t) })
+                        }
+                    }
+                    if (presetAssignType != "none") {
+                        OutlinedTextField(presetAssignKey, { presetAssignKey = it }, label = { Text("Match key (e.g. Headphones, Jazz)") }, singleLine = true)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (presetName.isNotBlank()) onSavePreset(presetName, presetAssignType, presetAssignKey)
+                    presetName = ""; presetAssignKey = ""
+                    showSavePresetDialog = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showSavePresetDialog = false }) { Text("Cancel") } }
         )
     }
 }

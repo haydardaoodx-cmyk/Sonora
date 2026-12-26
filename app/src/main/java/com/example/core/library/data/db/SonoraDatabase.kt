@@ -24,9 +24,20 @@ import kotlinx.coroutines.launch
         ScanReportEntity::class,
         ScanReportItemEntity::class,
         PlaybackQueueItemEntity::class,
-        PlaybackSnapshotEntity::class
+        PlaybackSnapshotEntity::class,
+        PlaylistFolderEntity::class,
+        PlaylistMetaEntity::class,
+        RecentSearchEntity::class,
+        TagEditHistoryEntity::class,
+        EqPresetEntity::class,
+        TrackLoudnessEntity::class,
+        LyricsEntity::class,
+        PlayEventEntity::class,
+        BookmarkEntity::class,
+        AlarmEntity::class,
+        ScrobbleQueueEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SonoraDatabase : RoomDatabase() {
@@ -36,6 +47,7 @@ abstract class SonoraDatabase : RoomDatabase() {
     abstract fun tagAndMoodDao(): TagAndMoodDao
     abstract fun scanReportDao(): ScanReportDao
     abstract fun queueDao(): QueueDao
+    abstract fun phaseDao(): PhaseDao
 
     companion object {
         const val DB_NAME = "sonora_library.db"
@@ -56,7 +68,7 @@ abstract class SonoraDatabase : RoomDatabase() {
                 SonoraDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(SonoraMigrations.MIGRATION_1_2)
+                .addMigrations(SonoraMigrations.MIGRATION_1_2, SonoraPhaseMigrations.MIGRATION_2_3)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

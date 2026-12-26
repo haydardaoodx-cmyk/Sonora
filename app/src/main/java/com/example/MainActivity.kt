@@ -64,7 +64,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.audio.playback.SonoraSessionCommands
+import com.example.core.companion.SimilarTrackPick
 import com.example.core.designsystem.SonoraTheme
+import com.example.core.library.data.db.TrackEntity
+import com.example.feature.companion.AlarmsScreen
+import com.example.feature.companion.CarModeScreen
+import com.example.feature.companion.LectureModeSheet
+import com.example.feature.companion.LyricsScreen
+import com.example.feature.companion.RingtoneCutterSheet
+import com.example.feature.companion.ScrobbleAndAutomationScreen
+import com.example.feature.companion.SimilarAndAutoMixSheet
+import com.example.feature.companion.StatsAndBackupScreen
 import com.example.feature.home.HomeScreen
 import com.example.feature.library.LibraryScreen
 import com.example.feature.more.AboutScreen
@@ -78,7 +88,11 @@ import com.example.feature.onboarding.OnboardingScreen
 import com.example.feature.player.MiniPlayerBar
 import com.example.feature.player.NowPlayingScreen
 import com.example.feature.search.SearchScreen
+import com.example.feature.tags.SmartPlaylistBuilderScreen
+import com.example.feature.tags.TagEditorAndHealthScreen
+import com.example.feature.tags.TrackPersonalSheet
 import com.example.ui.SonoraViewModel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 enum class TopDestination(
@@ -95,14 +109,13 @@ enum class TopDestination(
 
 class MainActivity : ComponentActivity() {
     private var expandRequestCounter by mutableIntStateOf(0)
+    private var pendingShortcut by mutableStateOf<String?>(null)
+    private var shortcutCounter by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (intent?.getBooleanExtra(SonoraSessionCommands.EXTRA_EXPAND_PLAYER, false) == true) {
-            expandRequestCounter++
-            intent.removeExtra(SonoraSessionCommands.EXTRA_EXPAND_PLAYER)
-        }
+        consumeIntentExtras(intent)
         val container = (application as SonoraApplication).container
 
         setContent {
@@ -114,7 +127,7 @@ class MainActivity : ComponentActivity() {
 
             SonoraTheme(
                 config = settings.themeConfig,
-                albumArtAccent = if (settings.themeConfig.useDynamicColor) null else albumArtAccent
+                albumArtAccent = albumArtAccent
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -134,7 +147,9 @@ class MainActivity : ComponentActivity() {
                     } else {
                         SonoraAppShell(
                             viewModel = viewModel,
-                            expandRequestCounter = expandRequestCounter
+                            expandRequestCounter = expandRequestCounter,
+                            pendingShortcut = pendingShortcut,
+                            shortcutCounter = shortcutCounter
                         )
                     }
                 }
@@ -145,9 +160,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        consumeIntentExtras(intent)
+    }
+
+    private fun consumeIntentExtras(intent: Intent?) {
+        if (intent == null) return
         if (intent.getBooleanExtra(SonoraSessionCommands.EXTRA_EXPAND_PLAYER, false)) {
             expandRequestCounter++
             intent.removeExtra(SonoraSessionCommands.EXTRA_EXPAND_PLAYER)
+        }
+        val shortcut = intent.getStringExtra("sonora_shortcut")
+        if (!shortcut.isNullOrBlank()) {
+            pendingShortcut = shortcut
+            shortcutCounter++
+            intent.removeExtra("sonora_shortcut")
         }
     }
 }
@@ -156,7 +182,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun SonoraAppShell(
     viewModel: SonoraViewModel,
-    expandRequestCounter: Int = 0
+    expandRequestCounter: Int = 0,
+    pendingShortcut: String? = null,
+    shortcutCounter: Int = 0
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val counts by viewModel.libraryCounts.collectAsStateWithLifecycle()
@@ -179,9 +207,47 @@ fun SonoraAppShell(
     val latestReport by viewModel.latestScanReport.collectAsStateWithLifecycle()
     val latestReportItems by viewModel.latestReportItems.collectAsStateWithLifecycle()
 
+    // Phases 3–8 companion hub state
+    val personalStates by viewModel.hub.personalStates.collectAsStateWithLifecycle()
+    val recentSearches by viewModel.hub.recentSearches.collectAsStateWithLifecycle()
+    val tagEditHistory by viewModel.hub.tagEditHistory.collectAsStateWithLifecycle()
+    val eqPresets by viewModel.hub.eqPresets.collectAsStateWithLifecycle()
+    val dspConfig by viewModel.hub.dspConfig.collectAsStateWithLifecycle()
+    val playEvents by viewModel.hub.playEvents.collectAsStateWithLifecycle()
+    val statsReport by viewModel.hub.statsReport.collectAsStateWithLifecycle()
+    val alarms by viewModel.hub.alarms.collectAsStateWithLifecycle()
+    val scrobbleQueue by viewModel.hub.scrobbleQueue.collectAsStateWithLifecycle()
+    val homeMixes by viewModel.hub.homeMixes.collectAsStateWithLifecycle()
+    val trackTags by viewModel.hub.trackTags.collectAsStateWithLifecycle()
+    val trackMoods by viewModel.hub.trackMoods.collectAsStateWithLifecycle()
+    val allNotes by viewModel.hub.allNotes.collectAsStateWithLifecycle()
+
     var currentTab by remember { mutableStateOf(TopDestination.HOME) }
     var subDestination by remember { mutableStateOf(SubDestination.NONE) }
     var isPlayerExpanded by remember { mutableStateOf(false) }
+    var tagEditorSeedTracks by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
+
+    // Modal companion sheets triggered from Now Playing
+    var showPersonalSheet by remember { mutableStateOf(false) }
+    var showSimilarSheet by remember { mutableStateOf(false) }
+    var similarPicks by remember { mutableStateOf<List<SimilarTrackPick>>(emptyList()) }
+    var showLectureSheet by remember { mutableStateOf(false) }
+    var showRingtoneSheet by remember { mutableStateOf(false) }
+
+    val currentItem = playback.currentItem
+    val currentTrackId = currentItem?.trackId
+    val currentFingerprint = currentItem?.fingerprint.orEmpty()
+    val currentTrackEntity = remember(allTracks, currentTrackId) {
+        allTracks.firstOrNull { it.id == currentTrackId }
+    }
+    val currentLyrics by remember(currentFingerprint) {
+        if (currentFingerprint.isBlank()) flowOf(null)
+        else viewModel.hub.observeLyrics(currentFingerprint)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val currentBookmarks by remember(currentFingerprint) {
+        if (currentFingerprint.isBlank()) flowOf(emptyList())
+        else viewModel.hub.observeBookmarks(currentFingerprint)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val snackbarHostState = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
@@ -205,7 +271,7 @@ fun SonoraAppShell(
         }
     }
 
-    val handlePlayNext: (com.example.core.library.data.db.TrackEntity) -> Unit = { track ->
+    val handlePlayNext: (TrackEntity) -> Unit = { track ->
         viewModel.playNext(track)
         uiScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -216,7 +282,7 @@ fun SonoraAppShell(
         }
     }
 
-    val handleAddToQueue: (com.example.core.library.data.db.TrackEntity) -> Unit = { track ->
+    val handleAddToQueue: (TrackEntity) -> Unit = { track ->
         viewModel.addToQueue(track)
         uiScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -231,6 +297,32 @@ fun SonoraAppShell(
     LaunchedEffect(expandRequestCounter) {
         if (expandRequestCounter > 0 && playback.currentItem != null) {
             isPlayerExpanded = true
+        }
+    }
+
+    // Handle app shortcuts (resume, search, car_mode)
+    LaunchedEffect(shortcutCounter, pendingShortcut) {
+        if (shortcutCounter > 0 && pendingShortcut != null) {
+            when (pendingShortcut) {
+                "search" -> {
+                    isPlayerExpanded = false
+                    subDestination = SubDestination.NONE
+                    currentTab = TopDestination.SEARCH
+                }
+                "car_mode" -> {
+                    isPlayerExpanded = false
+                    subDestination = SubDestination.CAR_MODE
+                }
+                "resume" -> {
+                    if (playback.currentItem != null) {
+                        if (!playback.isPlaying) viewModel.togglePlayPause()
+                        isPlayerExpanded = true
+                    } else if (recentlyAdded.isNotEmpty()) {
+                        viewModel.playFromList(recentlyAdded, 0)
+                        isPlayerExpanded = true
+                    }
+                }
+            }
         }
     }
 
@@ -249,7 +341,6 @@ fun SonoraAppShell(
     }
 
     val reduceMotion = settings.themeConfig.reduceMotion
-    val currentTrackId = playback.currentItem?.trackId
 
     SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
@@ -285,7 +376,24 @@ fun SonoraAppShell(
                     onStartSleepTimer = viewModel::startSleepTimer,
                     onExtendSleepTimer = viewModel::extendSleepTimer,
                     onCancelSleepTimer = viewModel::cancelSleepTimer,
-                    onAccentColor = viewModel::setAlbumArtAccent
+                    onAccentColor = viewModel::setAlbumArtAccent,
+                    onOpenLyrics = {
+                        isPlayerExpanded = false
+                        subDestination = SubDestination.LYRICS
+                    },
+                    onOpenPersonal = {
+                        if (currentTrackEntity != null) showPersonalSheet = true
+                    },
+                    onOpenSimilar = {
+                        currentTrackEntity?.let { seed ->
+                            uiScope.launch {
+                                similarPicks = viewModel.hub.getSimilarTracks(seed, allTracks)
+                                showSimilarSheet = true
+                            }
+                        }
+                    },
+                    onOpenLecture = { showLectureSheet = true },
+                    onOpenRingtone = { showRingtoneSheet = true }
                 )
             } else {
                 val animatedVisibilityScope = this
@@ -293,17 +401,10 @@ fun SonoraAppShell(
                 when (subDestination) {
                     SubDestination.THEME_STUDIO -> {
                         ThemeStudioScreen(
-                            config = settings.themeConfig,
-                            onBack = { subDestination = SubDestination.NONE },
-                            onThemeModeChange = viewModel::setThemeMode,
-                            onDynamicColorChange = viewModel::setDynamicColor,
-                            onSeedPaletteChange = viewModel::setSeedPalette,
-                            onCornerScaleChange = viewModel::setCornerScale,
-                            onBlurStrengthChange = viewModel::setBlurStrength,
-                            onAnimationSpeedChange = viewModel::setAnimationSpeed,
-                            onReduceMotionChange = viewModel::setReduceMotion,
-                            onHapticsChange = viewModel::setHapticsEnabled,
-                            onReset = viewModel::resetAppearance
+                            themeConfig = settings.themeConfig,
+                            onUpdateTheme = viewModel::updateThemeConfig,
+                            onResetAppearance = viewModel::resetAppearance,
+                            onBack = { subDestination = SubDestination.NONE }
                         )
                     }
                     SubDestination.SCANNER -> {
@@ -332,15 +433,119 @@ fun SonoraAppShell(
                     }
                     SubDestination.AUDIO_ENGINE -> {
                         AudioEngineScreen(
-                            capabilities = audioCaps,
                             audioPreferences = settings.audioPreferences,
-                            onBack = { subDestination = SubDestination.NONE },
-                            onRefreshCapabilities = viewModel::refreshAudioCapabilities,
-                            onGaplessChange = viewModel::setGaplessEnabled,
-                            onCrossfadeChange = viewModel::setCrossfadeMs,
-                            onReplayGainModeChange = viewModel::setReplayGainMode,
-                            onUsbBitPerfectChange = viewModel::setUsbBitPerfect,
-                            onReset = viewModel::resetAudioPreferences
+                            dspConfig = dspConfig,
+                            presets = eqPresets,
+                            capabilities = audioCaps,
+                            onUpdateDsp = viewModel.hub::updateDspConfig,
+                            onSavePreset = viewModel.hub::saveEqPreset,
+                            onApplyPreset = viewModel.hub::applyEqPreset,
+                            onDeletePreset = viewModel.hub::deleteEqPreset,
+                            onImportAutoEq = viewModel.hub::importAutoEqText,
+                            onSetGapless = viewModel::setGaplessEnabled,
+                            onSetCrossfadeMs = viewModel::setCrossfadeMs,
+                            onSetCrossfadeCurve = { curve ->
+                                viewModel.updateAudioPreferences { it.copy(crossfadeCurve = curve) }
+                            },
+                            onSetReplayGainMode = viewModel::setReplayGainMode,
+                            onSetResamplerQuality = { q ->
+                                viewModel.updateAudioPreferences { it.copy(resamplerQuality = q) }
+                            },
+                            onSetUsbBitPerfect = viewModel::setUsbBitPerfect,
+                            onSetPlaybackParams = viewModel::setPlaybackParams,
+                            onResetAudio = viewModel::resetAudioPreferences,
+                            onBack = { subDestination = SubDestination.NONE }
+                        )
+                    }
+                    SubDestination.TAG_EDITOR -> {
+                        TagEditorAndHealthScreen(
+                            allTracks = allTracks,
+                            initialSelection = tagEditorSeedTracks,
+                            history = tagEditHistory,
+                            onApplyEdits = viewModel.hub::applySafeTagEdits,
+                            onUndoBatch = viewModel.hub::undoTagEditBatch,
+                            onBack = {
+                                tagEditorSeedTracks = emptyList()
+                                subDestination = SubDestination.NONE
+                            }
+                        )
+                    }
+                    SubDestination.SMART_BUILDER -> {
+                        SmartPlaylistBuilderScreen(
+                            allTracks = allTracks,
+                            evaluateSpec = viewModel.hub::evaluateSmartPlaylist,
+                            onSaveSmartPlaylist = { name, spec ->
+                                viewModel.hub.createPlaylistWithMeta(
+                                    name = name,
+                                    description = "Smart playlist",
+                                    isSmart = true,
+                                    smartRuleJson = spec.toJson()
+                                )
+                                subDestination = SubDestination.NONE
+                                currentTab = TopDestination.LIBRARY
+                            },
+                            onPlayPreview = { preview ->
+                                if (preview.isNotEmpty()) viewModel.playFromList(preview, 0)
+                            },
+                            onBack = { subDestination = SubDestination.NONE }
+                        )
+                    }
+                    SubDestination.LYRICS -> {
+                        LyricsScreen(
+                            title = currentItem?.title ?: stringResource(R.string.app_name),
+                            artist = currentItem?.artist ?: stringResource(R.string.home_subtitle),
+                            positionMs = playback.positionMs,
+                            savedLyrics = currentLyrics,
+                            onSaveLyrics = { lrc, trans, trlit, offset, rtl ->
+                                if (currentFingerprint.isNotBlank()) {
+                                    viewModel.hub.saveLyrics(currentFingerprint, lrc, trans, trlit, offset, rtl)
+                                }
+                            },
+                            onSeekTo = viewModel::seekTo,
+                            onBack = { subDestination = SubDestination.NONE }
+                        )
+                    }
+                    SubDestination.STATS_BACKUP -> {
+                        StatsAndBackupScreen(
+                            stats = statsReport,
+                            playEvents = playEvents,
+                            privateSession = settings.companion.privateSession,
+                            themeConfig = settings.themeConfig,
+                            onTogglePrivateSession = { on ->
+                                viewModel.updateCompanion { it.copy(privateSession = on) }
+                            },
+                            onClearStats = viewModel.hub::clearPlayStats,
+                            onBuildBackupJson = viewModel.hub::buildBackupJson,
+                            onPreviewBackup = viewModel.hub::previewBackup,
+                            onRestoreBackup = viewModel.hub::restoreBackup,
+                            onBack = { subDestination = SubDestination.NONE }
+                        )
+                    }
+                    SubDestination.CAR_MODE -> {
+                        CarModeScreen(
+                            playback = playback,
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onNext = viewModel::skipNext,
+                            onPrevious = viewModel::skipPrevious,
+                            onBack = { subDestination = SubDestination.NONE }
+                        )
+                    }
+                    SubDestination.ALARMS -> {
+                        AlarmsScreen(
+                            alarms = alarms,
+                            playlists = playlists,
+                            onSaveAlarm = viewModel.hub::saveAlarm,
+                            onDeleteAlarm = viewModel.hub::deleteAlarm,
+                            onBack = { subDestination = SubDestination.NONE }
+                        )
+                    }
+                    SubDestination.SCROBBLE_AUTOMATION -> {
+                        ScrobbleAndAutomationScreen(
+                            companion = settings.companion,
+                            scrobbleQueue = scrobbleQueue,
+                            onUpdateCompanion = viewModel::updateCompanion,
+                            onClearScrobbleQueue = viewModel.hub::clearScrobbleQueue,
+                            onBack = { subDestination = SubDestination.NONE }
                         )
                     }
                     SubDestination.ABOUT -> {
@@ -357,6 +562,7 @@ fun SonoraAppShell(
                                         counts = counts,
                                         scanStatus = scanStatus,
                                         recentlyAdded = recentlyAdded,
+                                        homeMixes = homeMixes,
                                         currentTrackId = currentTrackId,
                                         onPlayFromList = viewModel::playFromList,
                                         onPlayNext = handlePlayNext,
@@ -367,9 +573,17 @@ fun SonoraAppShell(
                                         onOpenAudioEngine = { subDestination = SubDestination.AUDIO_ENGINE },
                                         onOpenScanReport = { subDestination = SubDestination.SCAN_REPORT },
                                         onOpenScannerSettings = { subDestination = SubDestination.SCANNER },
+                                        onOpenCarMode = { subDestination = SubDestination.CAR_MODE },
+                                        onOpenStats = { subDestination = SubDestination.STATS_BACKUP },
+                                        onOpenTagEditor = {
+                                            tagEditorSeedTracks = emptyList()
+                                            subDestination = SubDestination.TAG_EDITOR
+                                        },
+                                        onOpenSmartBuilder = { subDestination = SubDestination.SMART_BUILDER },
                                         modifier = contentModifier
                                     )
                                     TopDestination.LIBRARY -> LibraryScreen(
+                                        viewModel = viewModel,
                                         tracks = allTracks,
                                         albums = albums,
                                         artists = artists,
@@ -391,21 +605,33 @@ fun SonoraAppShell(
                                         onSortFieldChange = viewModel::setLibrarySortField,
                                         onCreatePlaylist = viewModel::createPlaylist,
                                         onDeletePlaylist = viewModel::deletePlaylist,
+                                        onOpenSmartBuilder = { subDestination = SubDestination.SMART_BUILDER },
+                                        onOpenTagEditor = { seed ->
+                                            tagEditorSeedTracks = seed
+                                            subDestination = SubDestination.TAG_EDITOR
+                                        },
                                         modifier = contentModifier
                                     )
                                     TopDestination.SEARCH -> SearchScreen(
                                         searchState = searchState,
+                                        recentSearches = recentSearches,
                                         currentTrackId = currentTrackId,
                                         onPlayFromList = viewModel::playFromList,
                                         onPlayNext = handlePlayNext,
                                         onAddToQueue = handleAddToQueue,
                                         onQueryChange = viewModel::onSearchQueryChanged,
+                                        onSaveSearch = viewModel.hub::recordSearch,
+                                        onDeleteSearch = viewModel.hub::deleteSearch,
+                                        onClearUnsaved = viewModel.hub::clearUnsavedSearches,
                                         modifier = contentModifier
                                     )
                                     TopDestination.MORE -> MoreScreen(
                                         settings = settings,
                                         onToggleAdvancedMode = viewModel::setAdvancedMode,
-                                        onNavigate = { subDestination = it },
+                                        onNavigate = {
+                                            if (it == SubDestination.TAG_EDITOR) tagEditorSeedTracks = emptyList()
+                                            subDestination = it
+                                        },
                                         modifier = contentModifier
                                     )
                                 }
@@ -512,5 +738,71 @@ fun SonoraAppShell(
                 }
             }
         }
+    }
+
+    // Companion modal sheets reachable from Now Playing
+    if (showPersonalSheet && currentTrackEntity != null) {
+        val state = personalStates.firstOrNull { it.fingerprint == currentTrackEntity.fingerprint }
+        val trackNotes = allNotes.filter { it.targetType == "track" && it.targetKey == currentTrackEntity.fingerprint }
+        TrackPersonalSheet(
+            track = currentTrackEntity,
+            currentPositionMs = playback.positionMs,
+            personalState = state,
+            allTags = tags,
+            trackTags = trackTags,
+            allMoods = moods,
+            trackMoods = trackMoods,
+            notes = trackNotes,
+            onToggleFavorite = { fav -> viewModel.hub.setFavorite(currentTrackEntity.fingerprint, fav) },
+            onSetRating = { half -> viewModel.hub.setRatingHalfStars(currentTrackEntity.fingerprint, half) },
+            onCreateTag = viewModel.hub::createTag,
+            onToggleTag = { tagId, attached -> viewModel.hub.toggleTrackTag(currentTrackEntity.fingerprint, tagId, attached) },
+            onSetMood = { moodId, intensity -> viewModel.hub.setTrackMood(currentTrackEntity.fingerprint, moodId, intensity) },
+            onRemoveMood = { moodId -> viewModel.hub.removeTrackMood(currentTrackEntity.fingerprint, moodId) },
+            onAddNote = { body, ts -> viewModel.hub.addNote("track", currentTrackEntity.fingerprint, body, ts) },
+            onDeleteNote = viewModel.hub::deleteNote,
+            onSeekTo = viewModel::seekTo,
+            onDismiss = { showPersonalSheet = false }
+        )
+    }
+
+    if (showSimilarSheet && currentItem != null) {
+        SimilarAndAutoMixSheet(
+            seedTitle = currentItem.title,
+            picks = similarPicks,
+            onPlayTracks = viewModel::playFromList,
+            onDismiss = { showSimilarSheet = false }
+        )
+    }
+
+    if (showLectureSheet && currentItem != null) {
+        LectureModeSheet(
+            positionMs = playback.positionMs,
+            currentSpeed = settings.audioPreferences.speed,
+            bookmarks = currentBookmarks,
+            onSetSpeed = { s ->
+                viewModel.setPlaybackParams(
+                    speed = s,
+                    pitchSemitones = settings.audioPreferences.pitchSemitones,
+                    linkSpeedAndPitch = settings.audioPreferences.linkSpeedAndPitch
+                )
+            },
+            onAddBookmark = { pos, note ->
+                viewModel.hub.addBookmark(currentItem.fingerprint, pos, note)
+            },
+            onDeleteBookmark = viewModel.hub::deleteBookmark,
+            onSeekTo = viewModel::seekTo,
+            onDismiss = { showLectureSheet = false }
+        )
+    }
+
+    if (showRingtoneSheet && currentItem != null) {
+        RingtoneCutterSheet(
+            title = currentItem.title,
+            sourceUriString = currentItem.contentUri,
+            durationMs = currentItem.durationMs.coerceAtLeast(playback.durationMs),
+            onExportWav = viewModel.hub::exportClipWav,
+            onDismiss = { showRingtoneSheet = false }
+        )
     }
 }

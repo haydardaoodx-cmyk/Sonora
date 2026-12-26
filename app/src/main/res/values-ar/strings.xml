@@ -42,7 +42,7 @@
     <string name="home_scan_report">تقرير الفحص</string>
     <string name="home_recently_added">أضيف حديثاً</string>
     <string name="home_quick_tools">أدوات الاستوديو</string>
-    <string name="home_phase_badge">المرحلة الثانية · التشغيل</string>
+    <string name="home_phase_badge">استوديو سونورا</string>
     <string name="home_perm_banner_title">اربط مكتبتك المحلية</string>
     <string name="home_perm_banner_body">امنح إذن الصوت لفحص المقاطع والألبومات والمجلدات والملفات غير المضغوطة مباشرةً من جهازك.</string>
     <string name="home_empty_title">جاهز لمكتبتك الصوتية</string>
@@ -179,7 +179,7 @@
 
     <!-- About -->
     <string name="about_title">حول سونورا</string>
-    <string name="about_privacy_pledge">بلا إعلانات. بلا حسابات. بلا تتبع. لا يستخدم التطبيق الإنترنت في المرحلتين 1 و2.</string>
+    <string name="about_privacy_pledge">بلا إعلانات. بلا حسابات. بلا تتبع. جميع ميزات الشبكة معطّلة افتراضياً.</string>
     <string name="about_roadmap">خارطة التنفيذ</string>
     <string name="about_phase1_status">مبنية ومختبرة</string>
     <string name="about_next_status">مرحلة قادمة</string>
@@ -220,4 +220,17 @@
     <string name="np_sleep_waiting">سيتوقف بعد هذا المقطع</string>
     <string name="np_sleep_minutes_fmt">%1$d د</string>
     <string name="np_buffering">جاري التحميل…</string>
+
+    <!-- Widgets, Shortcuts & Quick Settings Tile -->
+    <string name="np_play_pause">تشغيل أو إيقاف مؤقت</string>
+    <string name="widget_idle_subtitle">اضغط لاستكمال الاستماع</string>
+    <string name="widget_description">أدوات تحكم التشغيل وعرض المقطع الحالي في سونورا</string>
+    <string name="shortcut_resume">استكمال</string>
+    <string name="shortcut_resume_long">استكمال التشغيل</string>
+    <string name="shortcut_search">بحث</string>
+    <string name="shortcut_search_long">البحث في المكتبة المحلية</string>
+    <string name="shortcut_car">وضع السيارة</string>
+    <string name="shortcut_car_long">فتح وضع السيارة</string>
+    <string name="tile_playing">يعمل الآن</string>
+    <string name="tile_paused">متوقف مؤقتاً</string>
 </resources>

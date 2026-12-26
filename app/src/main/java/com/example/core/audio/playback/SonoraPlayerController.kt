@@ -417,4 +417,36 @@ class SonoraPlayerController(
             ContextCompat.getMainExecutor(context)
         )
     }
+
+    fun setPlaybackParams(speed: Float, pitchSemitones: Float, linkSpeedPitch: Boolean) {
+        val mc = controller ?: return
+        val args = Bundle().apply {
+            putFloat(SonoraSessionCommands.EXTRA_SPEED, speed)
+            putFloat(SonoraSessionCommands.EXTRA_PITCH_SEMITONES, pitchSemitones)
+            putBoolean(SonoraSessionCommands.EXTRA_LINK_SPEED_PITCH, linkSpeedPitch)
+        }
+        mc.sendCustomCommand(SonoraSessionCommands.CMD_SET_PARAMS, args)
+    }
+
+    fun setBitPerfectMode(enabled: Boolean) {
+        val mc = controller ?: return
+        val args = Bundle().apply {
+            putBoolean(SonoraSessionCommands.EXTRA_BIT_PERFECT, enabled)
+        }
+        mc.sendCustomCommand(SonoraSessionCommands.CMD_SET_BIT_PERFECT, args)
+    }
+
+    fun seekToMs(positionMs: Long) = seekTo(positionMs)
+
+    fun resumeLastPositionIfPresent(track: TrackEntity, lastPosMs: Long) {
+        val mc = controller ?: return
+        if (lastPosMs > 2_000L && lastPosMs < (track.durationMs - 3_000L)) {
+            mc.setMediaItems(listOf(QueueItem.fromTrack(track).toMediaItem()), 0, lastPosMs)
+            mc.prepare()
+            mc.play()
+            syncFromController()
+        } else {
+            playFromList(listOf(track), 0)
+        }
+    }
 }

@@ -19,14 +19,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Button
@@ -52,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.companion.HomeMix
 import com.example.core.designsystem.SonoraTheme
 import com.example.core.library.data.ScanStatus
 import com.example.core.library.data.db.LibraryCounts
@@ -70,6 +78,7 @@ fun HomeScreen(
     counts: LibraryCounts,
     scanStatus: ScanStatus,
     recentlyAdded: List<TrackEntity>,
+    homeMixes: List<HomeMix>,
     currentTrackId: Long?,
     onPlayFromList: (List<TrackEntity>, Int) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
@@ -80,6 +89,10 @@ fun HomeScreen(
     onOpenAudioEngine: () -> Unit,
     onOpenScanReport: () -> Unit,
     onOpenScannerSettings: () -> Unit,
+    onOpenCarMode: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
+    onOpenTagEditor: () -> Unit = {},
+    onOpenSmartBuilder: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -336,6 +349,115 @@ fun HomeScreen(
                                 .weight(1f)
                                 .testTag("home_tool_scanner")
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ToolCard(
+                            icon = Icons.Rounded.Backup,
+                            title = "Stats & Backup",
+                            subtitle = "Recap · JSON · CSV",
+                            onClick = onOpenStats,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tool_stats")
+                        )
+                        ToolCard(
+                            icon = Icons.Rounded.Edit,
+                            title = "Tag Editor",
+                            subtitle = "Repair · Health · Undo",
+                            onClick = onOpenTagEditor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tool_tags")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ToolCard(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = "Smart Playlists",
+                            subtitle = "AND / OR / NOT Rules",
+                            onClick = onOpenSmartBuilder,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tool_smart")
+                        )
+                        ToolCard(
+                            icon = Icons.Rounded.DirectionsCar,
+                            title = "Car Mode",
+                            subtitle = "Large Safe Controls",
+                            onClick = onOpenCarMode,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tool_car")
+                        )
+                    }
+                }
+            }
+
+            // Personalized offline Home Mixes
+            if (homeMixes.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Your Offline Mixes",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                item {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(homeMixes, key = { it.id }) { mix ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                shape = MaterialTheme.shapes.large,
+                                modifier = Modifier
+                                    .width(200.dp)
+                                    .clip(MaterialTheme.shapes.large)
+                                    .clickable {
+                                        if (mix.tracks.isNotEmpty()) onPlayFromList(mix.tracks, 0)
+                                    }
+                                    .testTag("home_mix_${mix.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = mix.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play ${mix.title}",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "${mix.subtitle} · ${mix.tracks.size} tracks",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

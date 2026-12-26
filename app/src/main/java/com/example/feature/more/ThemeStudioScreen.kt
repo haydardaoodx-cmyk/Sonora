@@ -1,289 +1,309 @@
 package com.example.feature.more
 
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.designsystem.ColorSource
+import com.example.core.designsystem.GestureAction
+import com.example.core.designsystem.NowPlayingLayout
 import com.example.core.designsystem.SeedPalette
-import com.example.core.designsystem.SonoraTheme
+import com.example.core.designsystem.SeekBarStyle
 import com.example.core.designsystem.ThemeConfig
 import com.example.core.designsystem.ThemeMode
-import com.example.core.ui.QualityBadge
-import com.example.core.ui.VinylSonicEmblem
+import com.example.core.designsystem.VisualizerMode
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ThemeStudioScreen(
-    config: ThemeConfig,
+    themeConfig: ThemeConfig,
+    onUpdateTheme: ((ThemeConfig) -> ThemeConfig) -> Unit,
+    onResetAppearance: () -> Unit,
     onBack: () -> Unit,
-    onThemeModeChange: (ThemeMode) -> Unit,
-    onDynamicColorChange: (Boolean) -> Unit,
-    onSeedPaletteChange: (SeedPalette) -> Unit,
-    onCornerScaleChange: (Float) -> Unit,
-    onBlurStrengthChange: (Float) -> Unit,
-    onAnimationSpeedChange: (Float) -> Unit,
-    onReduceMotionChange: (Boolean) -> Unit,
-    onHapticsChange: (Boolean) -> Unit,
-    onReset: () -> Unit
+    modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onBack)
-    val isDark = SonoraTheme.tokens.isDark
+    BackHandler { onBack() }
+    val context = LocalContext.current
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(themeConfig.toJson().toByteArray()) }
+            }.onSuccess { statusMsg = "Theme exported as JSON" }
+                .onFailure { statusMsg = "Export failed" }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
+                ThemeConfig.fromJson(raw)
+            }.onSuccess { parsed ->
+                if (parsed != null) {
+                    onUpdateTheme { parsed }
+                    statusMsg = "Imported theme preset"
+                } else statusMsg = "Invalid theme JSON file"
+            }.onFailure { statusMsg = "Import failed" }
+        }
+    }
+
+    val customSwatches = listOf(0xFFFF9B66L, 0xFF9CC0FFL, 0xFF83D9A6L, 0xFFFFB1C4L, 0xFFF2C86BL, 0xFFC4C8DEL, 0xFFFF7A59L, 0xFF66D9E8L)
+    val toggleableNpElements = listOf("quality" to "Quality badge", "queue_count" to "Queue position", "utility_row" to "Utility row", "visualizer" to "Visualizer")
 
     Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.theme_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("theme_back_button")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back_cd))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    TextButton(onClick = onReset, modifier = Modifier.testTag("theme_reset_button")) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(stringResource(R.string.settings_reset_section))
+                    IconButton(onClick = onResetAppearance, modifier = Modifier.testTag("theme_reset_button")) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset theme")
                     }
                 }
             )
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 680.dp),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Live Preview card
-                item {
-                    Surface(
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                            MaterialTheme.colorScheme.surfaceContainerLow
-                                        )
-                                    )
-                                )
-                                .padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            VinylSonicEmblem(size = 64.dp)
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    stringResource(R.string.theme_preview_label).uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    stringResource(R.string.theme_preview_track),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                QualityBadge(label = stringResource(R.string.theme_preview_artist), highlight = true)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .background(MaterialTheme.colorScheme.primary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { exportLauncher.launch("sonora_theme.json") }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.Download, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export JSON")
+                    }
+                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.Upload, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import JSON")
+                    }
+                }
+            }
+            statusMsg?.let { msg -> item { Text(msg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) } }
+
+            // Mode & Color Source
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Appearance Mode", style = MaterialTheme.typography.titleMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ThemeMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = themeConfig.themeMode == mode,
+                                    onClick = { onUpdateTheme { it.copy(themeMode = mode) } },
+                                    label = { Text(mode.label) }
                                 )
                             }
                         }
-                    }
-                }
-
-                // Color mode
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.theme_mode), style = MaterialTheme.typography.titleSmall)
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            ThemeMode.entries.forEachIndexed { idx, mode ->
-                                SegmentedButton(
-                                    selected = config.themeMode == mode,
-                                    onClick = { onThemeModeChange(mode) },
-                                    shape = SegmentedButtonDefaults.itemShape(idx, ThemeMode.entries.size),
-                                    modifier = Modifier.testTag("theme_mode_${mode.id}")
-                                ) {
-                                    Text(
-                                        when (mode) {
-                                            ThemeMode.SYSTEM -> stringResource(R.string.theme_mode_system)
-                                            ThemeMode.LIGHT -> stringResource(R.string.theme_mode_light)
-                                            ThemeMode.DARK -> stringResource(R.string.theme_mode_dark)
-                                            ThemeMode.AMOLED -> stringResource(R.string.theme_mode_amoled)
-                                        },
-                                        maxLines = 1
+                        HorizontalDivider()
+                        Text("Color Source", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ColorSource.entries.forEach { src ->
+                                FilterChip(
+                                    selected = themeConfig.colorSource == src,
+                                    onClick = { onUpdateTheme { it.copy(colorSource = src, useDynamicColor = src == ColorSource.SYSTEM) } },
+                                    label = { Text(src.label) }
+                                )
+                            }
+                        }
+                        if (themeConfig.colorSource == ColorSource.PALETTE) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SeedPalette.entries.forEach { p ->
+                                    FilterChip(
+                                        selected = themeConfig.seedPalette == p,
+                                        onClick = { onUpdateTheme { it.copy(seedPalette = p) } },
+                                        leadingIcon = { Box(Modifier.size(12.dp).clip(CircleShape).background(p.primaryDark)) },
+                                        label = { Text(p.displayName) }
                                     )
                                 }
                             }
                         }
-                    }
-                }
-
-                // Dynamic color (Android 12+)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    item {
-                        ToggleRowCard(
-                            title = stringResource(R.string.theme_dynamic),
-                            description = stringResource(R.string.theme_dynamic_desc),
-                            checked = config.useDynamicColor,
-                            onCheckedChange = onDynamicColorChange,
-                            testTag = "theme_dynamic_toggle"
-                        )
-                    }
-                }
-
-                // Seed palette
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(stringResource(R.string.theme_seed), style = MaterialTheme.typography.titleSmall)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(SeedPalette.entries) { palette ->
-                                val swatch = if (isDark) palette.primaryDark else palette.primaryLight
-                                val selected = config.seedPalette == palette && !config.useDynamicColor
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                        if (themeConfig.colorSource == ColorSource.CUSTOM) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                customSwatches.forEach { argb ->
                                     Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
+                                        Modifier.size(if (themeConfig.customSeedArgb == argb) 32.dp else 26.dp)
                                             .clip(CircleShape)
-                                            .background(swatch)
-                                            .then(
-                                                if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                                else Modifier
-                                            )
-                                            .clickable {
-                                                onDynamicColorChange(false)
-                                                onSeedPaletteChange(palette)
-                                            }
-                                            .testTag("theme_palette_${palette.id}")
-                                    )
-                                    Text(
-                                        palette.displayName.substringBefore(' '),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            .background(Color(argb))
+                                            .clickable { onUpdateTheme { it.copy(customSeedArgb = argb) } }
                                     )
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // Corner radius
-                item {
-                    SliderRowCard(
-                        title = stringResource(R.string.theme_corner),
-                        valueLabel = "${(config.cornerScale * 100).toInt()}%",
-                        value = config.cornerScale,
-                        range = 0.5f..1.4f,
-                        onValueChange = onCornerScaleChange
-                    )
+            // Now Playing Layout, Seek Style, Visualizer & Element Editor
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Now Playing Layout", style = MaterialTheme.typography.titleMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            NowPlayingLayout.entries.forEach { layout ->
+                                FilterChip(
+                                    selected = themeConfig.nowPlayingLayout == layout,
+                                    onClick = { onUpdateTheme { it.copy(nowPlayingLayout = layout) } },
+                                    label = { Text(layout.label) }
+                                )
+                            }
+                        }
+                        Text("Seek Bar Style", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SeekBarStyle.entries.forEach { st ->
+                                FilterChip(
+                                    selected = themeConfig.seekBarStyle == st,
+                                    onClick = { onUpdateTheme { it.copy(seekBarStyle = st) } },
+                                    label = { Text(st.label) }
+                                )
+                            }
+                        }
+                        Text("FFT Visualizer", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            VisualizerMode.entries.forEach { vm ->
+                                FilterChip(
+                                    selected = themeConfig.visualizerMode == vm,
+                                    onClick = { onUpdateTheme { it.copy(visualizerMode = vm) } },
+                                    label = { Text(vm.label) }
+                                )
+                            }
+                        }
+                        Text("Visualizer Sensitivity: ${"%.1f".format(themeConfig.visualizerSensitivity)}x", style = MaterialTheme.typography.labelSmall)
+                        Slider(themeConfig.visualizerSensitivity, { v -> onUpdateTheme { it.copy(visualizerSensitivity = v) } }, valueRange = 0.4f..2.0f)
+                        HorizontalDivider()
+                        Text("Layout Editor (Show / Hide)", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            toggleableNpElements.forEach { (key, label) ->
+                                val visible = key !in themeConfig.hiddenNpElements
+                                FilterChip(
+                                    selected = visible,
+                                    onClick = {
+                                        onUpdateTheme { cfg ->
+                                            val next = if (visible) cfg.hiddenNpElements + key else cfg.hiddenNpElements - key
+                                            cfg.copy(hiddenNpElements = next)
+                                        }
+                                    },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
                 }
+            }
 
-                // Blur strength
-                item {
-                    SliderRowCard(
-                        title = stringResource(R.string.theme_blur),
-                        description = stringResource(R.string.theme_blur_desc),
-                        valueLabel = "${config.blurStrengthDp.toInt()} dp",
-                        value = config.blurStrengthDp,
-                        range = 0f..32f,
-                        onValueChange = onBlurStrengthChange
-                    )
+            // Blur, Grain, Corners, Density, Motion & Haptics
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Blur & Glass", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Real RenderEffect blur active (auto-falls back in Battery Saver)."
+                            else "Android < 12 detected: using clean translucent tonal fallback automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text("Blur Radius: ${themeConfig.blurStrengthDp.toInt()} dp", style = MaterialTheme.typography.labelSmall)
+                        Slider(themeConfig.blurStrengthDp, { v -> onUpdateTheme { it.copy(blurStrengthDp = v) } }, valueRange = 0f..32f)
+                        Text("Tint Opacity: ${(themeConfig.blurTintAlpha * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                        Slider(themeConfig.blurTintAlpha, { v -> onUpdateTheme { it.copy(blurTintAlpha = v) } }, valueRange = 0.3f..0.95f)
+                        Text("Grain Texture: ${(themeConfig.blurGrain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                        Slider(themeConfig.blurGrain, { v -> onUpdateTheme { it.copy(blurGrain = v) } }, valueRange = 0f..0.25f)
+                        HorizontalDivider()
+                        Text("Corner Roundness: ${"%.2f".format(themeConfig.cornerScale)}x", style = MaterialTheme.typography.labelSmall)
+                        Slider(themeConfig.cornerScale, { v -> onUpdateTheme { it.copy(cornerScale = v) } }, valueRange = 0.4f..1.5f)
+                        Text("Animation Speed: ${"%.2f".format(themeConfig.animationSpeed)}x", style = MaterialTheme.typography.labelSmall)
+                        Slider(themeConfig.animationSpeed, { v -> onUpdateTheme { it.copy(animationSpeed = v) } }, valueRange = 0f..1.5f)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Reduce Motion", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Switch(themeConfig.reduceMotion, { on -> onUpdateTheme { it.copy(reduceMotion = on) } })
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Tactile Haptics", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Switch(themeConfig.hapticsEnabled, { on -> onUpdateTheme { it.copy(hapticsEnabled = on) } })
+                        }
+                    }
                 }
+            }
 
-                // Animation speed
-                item {
-                    SliderRowCard(
-                        title = stringResource(R.string.theme_anim_speed),
-                        valueLabel = String.format("%.1fx", config.animationSpeed),
-                        value = config.animationSpeed,
-                        range = 0f..1.5f,
-                        onValueChange = onAnimationSpeedChange
-                    )
-                }
-
-                // Reduce motion & Haptics
-                item {
-                    ToggleRowCard(
-                        title = stringResource(R.string.theme_reduce_motion),
-                        description = "Uses snappy non-bouncy transitions across the app.",
-                        checked = config.reduceMotion,
-                        onCheckedChange = onReduceMotionChange,
-                        testTag = "theme_reduce_motion_toggle"
-                    )
-                }
-                item {
-                    ToggleRowCard(
-                        title = stringResource(R.string.theme_haptics),
-                        description = "Subtle tactile confirmation for seeking and controls.",
-                        checked = config.hapticsEnabled,
-                        onCheckedChange = onHapticsChange,
-                        testTag = "theme_haptics_toggle"
-                    )
+            // Remappable Gestures
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Now Playing Gestures", style = MaterialTheme.typography.titleMedium)
+                        GestureRow("Swipe artwork sideways", themeConfig.gestureSwipeArt) { act -> onUpdateTheme { it.copy(gestureSwipeArt = act) } }
+                        GestureRow("Swipe down", themeConfig.gestureSwipeDown) { act -> onUpdateTheme { it.copy(gestureSwipeDown = act) } }
+                        GestureRow("Swipe up", themeConfig.gestureSwipeUp) { act -> onUpdateTheme { it.copy(gestureSwipeUp = act) } }
+                        GestureRow("Double-tap sides", themeConfig.gestureDoubleTapSides) { act -> onUpdateTheme { it.copy(gestureDoubleTapSides = act) } }
+                        GestureRow("Long-press artwork", themeConfig.gestureLongPressArt) { act -> onUpdateTheme { it.copy(gestureLongPressArt = act) } }
+                    }
                 }
             }
         }
@@ -291,76 +311,21 @@ fun ThemeStudioScreen(
 }
 
 @Composable
-internal fun ToggleRowCard(
-    title: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String = ""
+private fun GestureRow(
+    label: String,
+    current: GestureAction,
+    onSelect: (GestureAction) -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Box {
+            AssistChip(onClick = { open = true }, label = { Text(current.label) })
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                GestureAction.entries.forEach { action ->
+                    DropdownMenuItem(text = { Text(action.label) }, onClick = { onSelect(action); open = false })
+                }
             }
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                modifier = if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier
-            )
-        }
-    }
-}
-
-@Composable
-internal fun SliderRowCard(
-    title: String,
-    valueLabel: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
-    description: String? = null
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    valueLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            description?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
-            Slider(value = value, onValueChange = onValueChange, valueRange = range)
         }
     }
 }

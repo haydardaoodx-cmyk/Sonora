@@ -131,16 +131,47 @@ class LibraryRepository(
             val parsed = SearchQueryParser.parse(rawQuery)
             if (parsed.isBlank) return@withContext parsed to emptyList()
 
-            val ftsQuery = TextNormalizer.toFtsQuery(parsed.freeText)
+            val personalMap = personalDao.observeAllStates().first().associateBy { it.fingerprint }
+            val tagLookup = tagAndMoodDao.observeTags().first().associateBy { it.id }
+            val tagNamesByFp = database.phaseDao().getAllTrackTagsSnapshot()
+                .groupBy { it.fingerprint }
+                .mapValues { e -> e.value.mapNotNull { tagLookup[it.tagId]?.name?.lowercase() }.toSet() }
+            val moodLookup = tagAndMoodDao.observeMoods().first().associateBy { it.id }
+            val moodNamesByFp = database.phaseDao().getAllTrackMoodsSnapshot()
+                .groupBy { it.fingerprint }
+                .mapValues { e -> e.value.mapNotNull { moodLookup[it.moodId]?.name?.lowercase() }.toSet() }
+            val notesByFp = database.phaseDao().getAllNotesSnapshot()
+                .filter { it.targetType == "track" }
+                .groupBy { it.targetKey }
+                .mapValues { e -> e.value.joinToString(" ") { it.body } }
+
+            val rawTokens = rawQuery.trim().split(Regex("\\s+"))
+            val tagFilter = rawTokens.firstOrNull { it.startsWith("tag:", true) }?.substringAfter(":")?.lowercase()
+            val moodFilter = rawTokens.firstOrNull { it.startsWith("mood:", true) }?.substringAfter(":")?.lowercase()
+            val noteFilter = rawTokens.firstOrNull { it.startsWith("note:", true) }?.substringAfter(":")?.lowercase()
+            val ratingMin = rawTokens.firstOrNull { it.startsWith("rating:", true) }?.substringAfter(":")?.toFloatOrNull()
+            val hasExtraFilter = tagFilter != null || moodFilter != null || noteFilter != null || ratingMin != null
+
+            val cleanFreeText = rawTokens.filterNot {
+                it.startsWith("tag:", true) || it.startsWith("mood:", true) ||
+                    it.startsWith("note:", true) || it.startsWith("rating:", true) ||
+                    it.contains(":")
+            }.joinToString(" ")
+
+            val ftsQuery = TextNormalizer.toFtsQuery(if (hasExtraFilter) cleanFreeText else parsed.freeText)
             val baseCandidates: List<TrackEntity> = if (ftsQuery.isNotEmpty()) {
                 val ftsHits = runCatching { trackDao.searchFts(ftsQuery) }.getOrDefault(emptyList())
                 if (ftsHits.isNotEmpty()) {
                     ftsHits
                 } else {
-                    // Typo-tolerant fallback over active tracks
-                    val tokens = TextNormalizer.normalize(parsed.freeText).split(' ').filter { it.isNotBlank() }
+                    val tokens = TextNormalizer.normalize(if (hasExtraFilter) cleanFreeText else parsed.freeText)
+                        .split(' ').filter { it.isNotBlank() }
                     trackDao.getActiveTracksSnapshot().filter { track ->
-                        tokens.all { tok -> TextNormalizer.fuzzyContains(track.normalizedSearchText, tok) }
+                        val noteStr = notesByFp[track.fingerprint].orEmpty()
+                        val tagStr = tagNamesByFp[track.fingerprint].orEmpty().joinToString(" ")
+                        val moodStr = moodNamesByFp[track.fingerprint].orEmpty().joinToString(" ")
+                        val haystack = "${track.normalizedSearchText} ${TextNormalizer.normalize("$noteStr $tagStr $moodStr")}"
+                        tokens.all { tok -> TextNormalizer.fuzzyContains(haystack, tok) }
                     }
                 }
             } else {
@@ -158,7 +189,11 @@ class LibraryRepository(
                     TextNormalizer.normalize(track.genre).contains(TextNormalizer.normalize(parsed.genre))
                 val yearOk = parsed.yearFilter == null ||
                     SearchQueryParser.matchesYear(track.year, parsed.yearFilter)
-                formatOk && artistOk && albumOk && genreOk && yearOk
+                val tagOk = tagFilter == null || tagNamesByFp[track.fingerprint].orEmpty().any { it.contains(tagFilter) }
+                val moodOk = moodFilter == null || moodNamesByFp[track.fingerprint].orEmpty().any { it.contains(moodFilter) }
+                val noteOk = noteFilter == null || TextNormalizer.normalize(notesByFp[track.fingerprint].orEmpty()).contains(TextNormalizer.normalize(noteFilter))
+                val ratingOk = ratingMin == null || ((personalMap[track.fingerprint]?.ratingHalfStars ?: 0) / 2f) >= ratingMin
+                formatOk && artistOk && albumOk && genreOk && yearOk && tagOk && moodOk && noteOk && ratingOk
             }
 
             parsed to filtered

@@ -6,10 +6,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.json.JSONObject
 
 /**
  * Single source of truth for Sonora's visual tokens:
- * spacing, shapes, motion, theme modes, and curated seed palettes.
+ * spacing, shapes, motion, theme modes, palettes, layouts, seek styles, gestures & visualizers.
  */
 @Immutable
 data class SonoraSpacing(
@@ -50,7 +51,52 @@ enum class ThemeMode(val id: String, val label: String) {
     SYSTEM("system", "System"),
     LIGHT("light", "Light"),
     DARK("dark", "Dark"),
-    AMOLED("amoled", "AMOLED")
+    AMOLED("amoled", "AMOLED"),
+    SCHEDULED("scheduled", "Scheduled")
+}
+
+enum class ColorSource(val id: String, val label: String) {
+    SYSTEM("system", "System"),
+    ALBUM_ART("album_art", "Album Art"),
+    PALETTE("palette", "Palette"),
+    CUSTOM("custom", "Custom")
+}
+
+enum class NowPlayingLayout(val id: String, val label: String) {
+    CLASSIC("classic", "Classic"),
+    IMMERSIVE("immersive", "Immersive"),
+    VINYL("vinyl", "Vinyl"),
+    CASSETTE("cassette", "Cassette"),
+    MINIMAL("minimal", "Minimal"),
+    LYRICS_FIRST("lyrics_first", "Lyrics")
+}
+
+enum class SeekBarStyle(val id: String, val label: String) {
+    WAVY("wavy", "Wavy"),
+    WAVEFORM("waveform", "Waveform"),
+    PILL("pill", "Thick Pill"),
+    THIN("thin", "Thin Line")
+}
+
+enum class VisualizerMode(val id: String, val label: String) {
+    OFF("off", "Off"),
+    BARS("bars", "Spectrum"),
+    WAVEFORM("waveform", "Waveform"),
+    CIRCULAR("circular", "Circular"),
+    PARTICLES("particles", "Particles"),
+    LIQUID("liquid", "Liquid"),
+    GLOW("glow", "Art Glow")
+}
+
+enum class GestureAction(val id: String, val label: String) {
+    NONE("none", "None"),
+    NEXT_PREV("next_prev", "Skip Track"),
+    SEEK_10("seek_10", "Seek ±10s"),
+    COLLAPSE("collapse", "Collapse"),
+    OPEN_QUEUE("open_queue", "Open Queue"),
+    OPEN_LYRICS("open_lyrics", "Open Lyrics"),
+    FAVORITE("favorite", "Favorite"),
+    QUICK_INFO("quick_info", "Track Info")
 }
 
 enum class SeedPalette(
@@ -133,13 +179,88 @@ enum class SeedPalette(
 data class ThemeConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val useDynamicColor: Boolean = true,
+    val colorSource: ColorSource = ColorSource.SYSTEM,
     val seedPalette: SeedPalette = SeedPalette.TERRACOTTA,
+    val customSeedArgb: Long = 0xFFFF9B66,
     val cornerScale: Float = 1.0f,
+    val densityScale: Float = 1.0f,
     val blurStrengthDp: Float = 18f,
+    val blurTintAlpha: Float = 0.72f,
+    val blurSaturation: Float = 1.0f,
+    val blurGrain: Float = 0.08f,
     val animationSpeed: Float = 1.0f,
     val reduceMotion: Boolean = false,
-    val hapticsEnabled: Boolean = true
-)
+    val hapticsEnabled: Boolean = true,
+    val nowPlayingLayout: NowPlayingLayout = NowPlayingLayout.CLASSIC,
+    val seekBarStyle: SeekBarStyle = SeekBarStyle.WAVY,
+    val visualizerMode: VisualizerMode = VisualizerMode.BARS,
+    val visualizerSensitivity: Float = 1.0f,
+    val hiddenNpElements: Set<String> = emptySet(),
+    val gestureSwipeArt: GestureAction = GestureAction.NEXT_PREV,
+    val gestureSwipeDown: GestureAction = GestureAction.COLLAPSE,
+    val gestureSwipeUp: GestureAction = GestureAction.OPEN_QUEUE,
+    val gestureDoubleTapSides: GestureAction = GestureAction.SEEK_10,
+    val gestureLongPressArt: GestureAction = GestureAction.QUICK_INFO
+) {
+    fun toJson(): String = JSONObject().apply {
+        put("themeMode", themeMode.id)
+        put("useDynamicColor", useDynamicColor)
+        put("colorSource", colorSource.id)
+        put("seedPalette", seedPalette.id)
+        put("customSeedArgb", customSeedArgb)
+        put("cornerScale", cornerScale.toDouble())
+        put("densityScale", densityScale.toDouble())
+        put("blurStrengthDp", blurStrengthDp.toDouble())
+        put("blurTintAlpha", blurTintAlpha.toDouble())
+        put("blurSaturation", blurSaturation.toDouble())
+        put("blurGrain", blurGrain.toDouble())
+        put("animationSpeed", animationSpeed.toDouble())
+        put("reduceMotion", reduceMotion)
+        put("hapticsEnabled", hapticsEnabled)
+        put("nowPlayingLayout", nowPlayingLayout.id)
+        put("seekBarStyle", seekBarStyle.id)
+        put("visualizerMode", visualizerMode.id)
+        put("visualizerSensitivity", visualizerSensitivity.toDouble())
+        put("hiddenNpElements", hiddenNpElements.joinToString(","))
+        put("gestureSwipeArt", gestureSwipeArt.id)
+        put("gestureSwipeDown", gestureSwipeDown.id)
+        put("gestureSwipeUp", gestureSwipeUp.id)
+        put("gestureDoubleTapSides", gestureDoubleTapSides.id)
+        put("gestureLongPressArt", gestureLongPressArt.id)
+    }.toString(2)
+
+    companion object {
+        fun fromJson(raw: String): ThemeConfig? = runCatching {
+            val o = JSONObject(raw)
+            ThemeConfig(
+                themeMode = ThemeMode.entries.firstOrNull { it.id == o.optString("themeMode") } ?: ThemeMode.DARK,
+                useDynamicColor = o.optBoolean("useDynamicColor", true),
+                colorSource = ColorSource.entries.firstOrNull { it.id == o.optString("colorSource") } ?: ColorSource.SYSTEM,
+                seedPalette = SeedPalette.fromId(o.optString("seedPalette")),
+                customSeedArgb = o.optLong("customSeedArgb", 0xFFFF9B66),
+                cornerScale = o.optDouble("cornerScale", 1.0).toFloat().coerceIn(0.4f, 1.5f),
+                densityScale = o.optDouble("densityScale", 1.0).toFloat().coerceIn(0.85f, 1.2f),
+                blurStrengthDp = o.optDouble("blurStrengthDp", 18.0).toFloat().coerceIn(0f, 32f),
+                blurTintAlpha = o.optDouble("blurTintAlpha", 0.72).toFloat().coerceIn(0.3f, 0.95f),
+                blurSaturation = o.optDouble("blurSaturation", 1.0).toFloat().coerceIn(0f, 1.5f),
+                blurGrain = o.optDouble("blurGrain", 0.08).toFloat().coerceIn(0f, 0.3f),
+                animationSpeed = o.optDouble("animationSpeed", 1.0).toFloat().coerceIn(0f, 1.5f),
+                reduceMotion = o.optBoolean("reduceMotion", false),
+                hapticsEnabled = o.optBoolean("hapticsEnabled", true),
+                nowPlayingLayout = NowPlayingLayout.entries.firstOrNull { it.id == o.optString("nowPlayingLayout") } ?: NowPlayingLayout.CLASSIC,
+                seekBarStyle = SeekBarStyle.entries.firstOrNull { it.id == o.optString("seekBarStyle") } ?: SeekBarStyle.WAVY,
+                visualizerMode = VisualizerMode.entries.firstOrNull { it.id == o.optString("visualizerMode") } ?: VisualizerMode.BARS,
+                visualizerSensitivity = o.optDouble("visualizerSensitivity", 1.0).toFloat().coerceIn(0.4f, 2.0f),
+                hiddenNpElements = o.optString("hiddenNpElements", "").split(",").filter { it.isNotBlank() }.toSet(),
+                gestureSwipeArt = GestureAction.entries.firstOrNull { it.id == o.optString("gestureSwipeArt") } ?: GestureAction.NEXT_PREV,
+                gestureSwipeDown = GestureAction.entries.firstOrNull { it.id == o.optString("gestureSwipeDown") } ?: GestureAction.COLLAPSE,
+                gestureSwipeUp = GestureAction.entries.firstOrNull { it.id == o.optString("gestureSwipeUp") } ?: GestureAction.OPEN_QUEUE,
+                gestureDoubleTapSides = GestureAction.entries.firstOrNull { it.id == o.optString("gestureDoubleTapSides") } ?: GestureAction.SEEK_10,
+                gestureLongPressArt = GestureAction.entries.firstOrNull { it.id == o.optString("gestureLongPressArt") } ?: GestureAction.QUICK_INFO
+            )
+        }.getOrNull()
+    }
+}
 
 @Immutable
 data class SonoraVisualTokens(
