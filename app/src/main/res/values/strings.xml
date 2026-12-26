@@ -1,0 +1,186 @@
+<resources>
+    <string name="app_name">Sonora</string>
+    <string name="tagline">Studio-grade offline listening</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_more">More</string>
+    <string name="back_cd">Navigate back</string>
+
+    <!-- Onboarding -->
+    <string name="onboard_skip">Skip</string>
+    <string name="onboard_next">Continue</string>
+    <string name="onboard_finish">Enter Sonora</string>
+    <string name="onboard_welcome_title">Your music, untouched.</string>
+    <string name="onboard_welcome_body">Offline-first local listening with honest audio paths, expressive design, and zero ads, accounts, or tracking.</string>
+    <string name="onboard_principle_1">Never stutters or loses your place</string>
+    <string name="onboard_principle_2">Your files and ratings stay safe on device</string>
+    <string name="onboard_principle_3">Simple on the surface, deep underneath</string>
+    <string name="onboard_perm_title">Allow audio access</string>
+    <string name="onboard_perm_body">Sonora needs permission to read audio files already on your device. It never uploads files or requests photo/video access.</string>
+    <string name="onboard_perm_grant">Grant Audio Access</string>
+    <string name="onboard_perm_granted">Audio access granted</string>
+    <string name="onboard_perm_notif_hint">Notifications are optional and only show scan progress and playback controls.</string>
+    <string name="onboard_perm_notif_grant">Allow Notifications</string>
+    <string name="onboard_setup_title">Tune your look &amp; scan</string>
+    <string name="onboard_setup_body">Pick a starting palette and scan threshold. Everything can be refined later in Theme Studio and Library settings.</string>
+
+    <!-- Home -->
+    <string name="home_greeting">Good listening</string>
+    <string name="home_subtitle">Offline local library</string>
+    <string name="home_stat_tracks">Tracks</string>
+    <string name="home_stat_albums">Albums</string>
+    <string name="home_stat_artists">Artists</string>
+    <string name="home_stat_folders">Folders</string>
+    <string name="home_scan_now">Scan Library</string>
+    <string name="home_scanning">Scanning audio…</string>
+    <string name="home_add_folder">Add Folder</string>
+    <string name="home_theme_studio">Theme Studio</string>
+    <string name="home_audio_engine">Audio Engine</string>
+    <string name="home_scan_report">Scan Report</string>
+    <string name="home_recently_added">Recently Added</string>
+    <string name="home_quick_tools">Studio Tools</string>
+    <string name="home_phase_badge">Phase 1 Foundation</string>
+    <string name="home_perm_banner_title">Connect your local music</string>
+    <string name="home_perm_banner_body">Grant audio permission to scan songs, albums, folders, and lossless tracks directly from this device.</string>
+    <string name="home_empty_title">Ready for your collection</string>
+    <string name="home_empty_body">No local audio tracks were found yet. Add audio files to this device, choose a folder, or adjust scan filters.</string>
+    <string name="home_last_scan_fmt">Last scan: %1$s</string>
+    <string name="home_never_scanned">Not scanned yet</string>
+
+    <!-- Library -->
+    <string name="lib_title">Library</string>
+    <string name="lib_tab_songs">Songs</string>
+    <string name="lib_tab_albums">Albums</string>
+    <string name="lib_tab_artists">Artists</string>
+    <string name="lib_tab_album_artists">Album Artists</string>
+    <string name="lib_tab_genres">Genres</string>
+    <string name="lib_tab_composers">Composers</string>
+    <string name="lib_tab_years">Years</string>
+    <string name="lib_tab_folders">Folders</string>
+    <string name="lib_tab_playlists">Playlists</string>
+    <string name="lib_tab_moods">Moods</string>
+    <string name="lib_tab_tags">Tags</string>
+    <string name="lib_view_list">List</string>
+    <string name="lib_view_grid">Grid</string>
+    <string name="lib_view_compact">Compact</string>
+    <string name="lib_sort_title">Title</string>
+    <string name="lib_sort_artist">Artist</string>
+    <string name="lib_sort_album">Album</string>
+    <string name="lib_sort_year">Year</string>
+    <string name="lib_sort_added">Date Added</string>
+    <string name="lib_sort_duration">Duration</string>
+    <string name="lib_empty_songs">No tracks indexed yet. Run a scan or add a music folder to populate your library.</string>
+    <string name="lib_empty_group">Nothing in %1$s yet.</string>
+    <string name="lib_phase_note_playlists">Manual and smart playlists are stored in Room and ready for Phase 3/4 builders.</string>
+    <string name="lib_phase_note_moods">Built-in and custom mood tagging unlocks in Phase 4. Schema is active.</string>
+    <string name="lib_phase_note_tags">Custom colored tags and notes schema is active for Phase 4.</string>
+    <string name="lib_new_playlist">New Playlist</string>
+    <string name="lib_create">Create</string>
+    <string name="lib_cancel">Cancel</string>
+    <string name="lib_playlist_name_hint">Playlist name</string>
+    <string name="lib_tracks_count_fmt">%1$d tracks</string>
+
+    <!-- Search -->
+    <string name="search_title">Search</string>
+    <string name="search_hint">Title, artist, or mood:calm year:>2015</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_empty_prompt">Instant offline search</string>
+    <string name="search_empty_desc">Powered by Room FTS4 with Arabic normalization (alef, ta marbuta, ya, diacritics) and typo tolerance.</string>
+    <string name="search_no_results">No matches found</string>
+    <string name="search_no_results_desc">Try removing a filter chip or checking another spelling.</string>
+    <string name="search_syntax_label">Query syntax examples</string>
+    <string name="search_active_filters">Parsed Filters</string>
+
+    <!-- More / Settings -->
+    <string name="more_title">More</string>
+    <string name="settings_search_hint">Search settings…</string>
+    <string name="settings_mode_simple">Simple</string>
+    <string name="settings_mode_advanced">Advanced</string>
+    <string name="settings_sec_audio">Audio</string>
+    <string name="settings_sec_playback">Playback</string>
+    <string name="settings_sec_library">Library</string>
+    <string name="settings_sec_appearance">Appearance</string>
+    <string name="settings_sec_now_playing">Now Playing</string>
+    <string name="settings_sec_gestures">Gestures</string>
+    <string name="settings_sec_lyrics">Lyrics</string>
+    <string name="settings_sec_notifications">Notifications &amp; widgets</string>
+    <string name="settings_sec_backup">Backup</string>
+    <string name="settings_sec_privacy">Privacy</string>
+    <string name="settings_sec_about">About</string>
+    <string name="settings_reset_section">Reset section</string>
+
+    <!-- Scanner & Report -->
+    <string name="scanner_title">Library Scanner</string>
+    <string name="scanner_run">Run Incremental Scan</string>
+    <string name="scanner_nomedia">Respect .nomedia files</string>
+    <string name="scanner_nomedia_desc">Skips folders containing a .nomedia marker file.</string>
+    <string name="scanner_min_duration">Minimum track duration</string>
+    <string name="scanner_min_size">Minimum file size</string>
+    <string name="scanner_included">Included folders</string>
+    <string name="scanner_excluded">Excluded folders</string>
+    <string name="scanner_all_folders">All device audio folders</string>
+    <string name="scanner_add_included">Include folder</string>
+    <string name="scanner_add_excluded">Exclude folder</string>
+    <string name="report_title">Scan Report</string>
+    <string name="report_added">Added</string>
+    <string name="report_changed">Changed</string>
+    <string name="report_moved">Moved</string>
+    <string name="report_missing">Missing</string>
+    <string name="report_unreadable">Unreadable</string>
+    <string name="report_empty">Run a library scan to inspect added, changed, moved, missing, and unreadable files.</string>
+
+    <!-- Theme Studio -->
+    <string name="theme_title">Theme Studio</string>
+    <string name="theme_mode">Color mode</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_mode_amoled">AMOLED</string>
+    <string name="theme_dynamic">Dynamic system color</string>
+    <string name="theme_dynamic_desc">Uses Material You wallpaper colors on Android 12+.</string>
+    <string name="theme_seed">Seed palette</string>
+    <string name="theme_corner">Corner radius</string>
+    <string name="theme_blur">Frosted blur strength</string>
+    <string name="theme_blur_desc">Falls back cleanly to solid tonal surfaces on older devices.</string>
+    <string name="theme_anim_speed">Animation speed</string>
+    <string name="theme_reduce_motion">Reduce motion</string>
+    <string name="theme_haptics">Haptic feedback</string>
+    <string name="theme_preview_label">Live Preview</string>
+    <string name="theme_preview_track">Midnight Oud Suite</string>
+    <string name="theme_preview_artist">FLAC · 24-bit / 96 kHz</string>
+
+    <!-- Audio Engine / Signal Path -->
+    <string name="audio_title">Audio Engine</string>
+    <string name="audio_hw_title">Output Hardware</string>
+    <string name="audio_sample_rate">Native sample rate</string>
+    <string name="audio_frames">Frames per buffer</string>
+    <string name="audio_usb_bitperfect">USB bit-perfect mixer API</string>
+    <string name="audio_devices">Connected Output Devices</string>
+    <string name="audio_signal_path">Signal Path Preview</string>
+    <string name="audio_eq_preview">Parametric EQ Curve (DSP Math)</string>
+    <string name="audio_eq_desc">Real biquad peaking &amp; shelf magnitude calculation powering Phase 5 DSP.</string>
+    <string name="audio_replaygain">ReplayGain mode</string>
+    <string name="audio_gapless">Gapless playback</string>
+    <string name="audio_crossfade">Auto-advance crossfade</string>
+
+    <!-- Track Info Sheet -->
+    <string name="track_info_title">Track Info</string>
+    <string name="info_format">Format</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_size">File size</string>
+    <string name="info_bitrate">Bitrate</string>
+    <string name="info_sample_rate">Sample rate</string>
+    <string name="info_path">Path</string>
+    <string name="info_fingerprint">Fingerprint</string>
+    <string name="info_close">Close</string>
+
+    <!-- About -->
+    <string name="about_title">About Sonora</string>
+    <string name="about_privacy_pledge">Zero ads. Zero accounts. Zero analytics. Network access is completely disabled in Phase 1.</string>
+    <string name="about_roadmap">Delivery Roadmap</string>
+    <string name="about_phase1_status">Current · Built &amp; Tested</string>
+    <string name="about_next_status">Upcoming Phase</string>
+</resources>

@@ -1,0 +1,186 @@
+<resources>
+    <string name="app_name">سونورا</string>
+    <string name="tagline">استماع محلي بجودة الاستوديو</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_library">المكتبة</string>
+    <string name="nav_search">بحث</string>
+    <string name="nav_more">المزيد</string>
+    <string name="back_cd">العودة</string>
+
+    <!-- Onboarding -->
+    <string name="onboard_skip">تخطي</string>
+    <string name="onboard_next">متابعة</string>
+    <string name="onboard_finish">ابدأ مع سونورا</string>
+    <string name="onboard_welcome_title">موسيقاك، بنقائها.</string>
+    <string name="onboard_welcome_body">مشغّل محلي يعمل بالكامل دون إنترنت مع مسار صوت شفاف وتصميم معبّر، بلا إعلانات أو حسابات أو تتبع.</string>
+    <string name="onboard_principle_1">تشغيل مستقر لا يتقطع ولا يفقد موضعه</string>
+    <string name="onboard_principle_2">ملفاتك وتقييماتك محفوظة بأمان على جهازك</string>
+    <string name="onboard_principle_3">بسيط في الظاهر، عميق في الداخل</string>
+    <string name="onboard_perm_title">السماح بالوصول إلى الصوت</string>
+    <string name="onboard_perm_body">يحتاج سونورا إذن قراءة ملفات الصوت الموجودة على جهازك فقط. لا يرفع أي ملفات ولا يطلب صلاحيات الصور أو الفيديو.</string>
+    <string name="onboard_perm_grant">منح إذن الصوت</string>
+    <string name="onboard_perm_granted">تم منح إذن الصوت</string>
+    <string name="onboard_perm_notif_hint">الإشعارات اختيارية وتُستخدم فقط لإظهار تقدم الفحص والتحكم بالتشغيل.</string>
+    <string name="onboard_perm_notif_grant">السماح بالإشعارات</string>
+    <string name="onboard_setup_title">اختر المظهر وإعدادات الفحص</string>
+    <string name="onboard_setup_body">اختر لوحة الألوان الأولية وحدود الفحص. يمكنك تعديل كل شيء لاحقاً في استوديو السمات.</string>
+
+    <!-- Home -->
+    <string name="home_greeting">استماع ممتع</string>
+    <string name="home_subtitle">مكتبة محلية دون إنترنت</string>
+    <string name="home_stat_tracks">المقاطع</string>
+    <string name="home_stat_albums">الألبومات</string>
+    <string name="home_stat_artists">الفنانون</string>
+    <string name="home_stat_folders">المجلدات</string>
+    <string name="home_scan_now">فحص المكتبة</string>
+    <string name="home_scanning">جاري فحص الصوت…</string>
+    <string name="home_add_folder">إضافة مجلد</string>
+    <string name="home_theme_studio">استوديو السمات</string>
+    <string name="home_audio_engine">محرك الصوت</string>
+    <string name="home_scan_report">تقرير الفحص</string>
+    <string name="home_recently_added">أضيف حديثاً</string>
+    <string name="home_quick_tools">أدوات الاستوديو</string>
+    <string name="home_phase_badge">أساس المرحلة الأولى</string>
+    <string name="home_perm_banner_title">اربط مكتبتك المحلية</string>
+    <string name="home_perm_banner_body">امنح إذن الصوت لفحص المقاطع والألبومات والمجلدات والملفات غير المضغوطة مباشرةً من جهازك.</string>
+    <string name="home_empty_title">جاهز لمكتبتك الصوتية</string>
+    <string name="home_empty_body">لم يُعثر على مقاطع صوتية محلية بعد. أضف ملفات صوت إلى الجهاز أو اختر مجلداً أو عدّل فلاتر الفحص.</string>
+    <string name="home_last_scan_fmt">آخر فحص: %1$s</string>
+    <string name="home_never_scanned">لم يُفحص بعد</string>
+
+    <!-- Library -->
+    <string name="lib_title">المكتبة</string>
+    <string name="lib_tab_songs">الأغاني</string>
+    <string name="lib_tab_albums">الألبومات</string>
+    <string name="lib_tab_artists">الفنانون</string>
+    <string name="lib_tab_album_artists">فنانو الألبوم</string>
+    <string name="lib_tab_genres">الأنواع</string>
+    <string name="lib_tab_composers">الملحنون</string>
+    <string name="lib_tab_years">السنوات</string>
+    <string name="lib_tab_folders">المجلدات</string>
+    <string name="lib_tab_playlists">القوائم</string>
+    <string name="lib_tab_moods">الأمزجة</string>
+    <string name="lib_tab_tags">الوسوم</string>
+    <string name="lib_view_list">قائمة</string>
+    <string name="lib_view_grid">شبكة</string>
+    <string name="lib_view_compact">مدمج</string>
+    <string name="lib_sort_title">العنوان</string>
+    <string name="lib_sort_artist">الفنان</string>
+    <string name="lib_sort_album">الألبوم</string>
+    <string name="lib_sort_year">السنة</string>
+    <string name="lib_sort_added">تاريخ الإضافة</string>
+    <string name="lib_sort_duration">المدة</string>
+    <string name="lib_empty_songs">لا توجد مقاطع مفهرسة بعد. شغّل الفحص أو أضف مجلد موسيقى.</string>
+    <string name="lib_empty_group">لا يوجد محتوى في %1$s بعد.</string>
+    <string name="lib_phase_note_playlists">قوائم التشغيل اليدوية والذكية محفوظة في Room وجاهزة للمرحلتين 3 و4.</string>
+    <string name="lib_phase_note_moods">الأمزجة المدمجة والمخصصة تتفعل في المرحلة 4. قاعدة البيانات جاهزة.</string>
+    <string name="lib_phase_note_tags">بنية الوسوم الملوّنة والملاحظات جاهزة للمرحلة 4.</string>
+    <string name="lib_new_playlist">قائمة جديدة</string>
+    <string name="lib_create">إنشاء</string>
+    <string name="lib_cancel">إلغاء</string>
+    <string name="lib_playlist_name_hint">اسم القائمة</string>
+    <string name="lib_tracks_count_fmt">%1$d مقطع</string>
+
+    <!-- Search -->
+    <string name="search_title">بحث</string>
+    <string name="search_hint">العنوان، الفنان، أو mood:calm year:>2015</string>
+    <string name="search_clear">مسح البحث</string>
+    <string name="search_empty_prompt">بحث فوري دون إنترنت</string>
+    <string name="search_empty_desc">مدعوم بـ Room FTS4 مع تطبيع النص العربي (الهمزات، التاء المربوطة، الياء، التشكيل) وتحمّل الأخطاء الإملائية.</string>
+    <string name="search_no_results">لا توجد نتائج مطابقة</string>
+    <string name="search_no_results_desc">جرّب إزالة أحد الفلاتر أو تهجئة أخرى.</string>
+    <string name="search_syntax_label">أمثلة صيغة البحث</string>
+    <string name="search_active_filters">الفلاتر المحلَّلة</string>
+
+    <!-- More / Settings -->
+    <string name="more_title">المزيد</string>
+    <string name="settings_search_hint">البحث في الإعدادات…</string>
+    <string name="settings_mode_simple">بسيط</string>
+    <string name="settings_mode_advanced">متقدم</string>
+    <string name="settings_sec_audio">الصوت</string>
+    <string name="settings_sec_playback">التشغيل</string>
+    <string name="settings_sec_library">المكتبة</string>
+    <string name="settings_sec_appearance">المظهر</string>
+    <string name="settings_sec_now_playing">قيد التشغيل</string>
+    <string name="settings_sec_gestures">الإيماءات</string>
+    <string name="settings_sec_lyrics">الكلمات</string>
+    <string name="settings_sec_notifications">الإشعارات والودجات</string>
+    <string name="settings_sec_backup">النسخ الاحتياطي</string>
+    <string name="settings_sec_privacy">الخصوصية</string>
+    <string name="settings_sec_about">حول التطبيق</string>
+    <string name="settings_reset_section">إعادة ضبط القسم</string>
+
+    <!-- Scanner & Report -->
+    <string name="scanner_title">فاحص المكتبة</string>
+    <string name="scanner_run">تشغيل الفحص التزايدي</string>
+    <string name="scanner_nomedia">احترام ملفات .nomedia</string>
+    <string name="scanner_nomedia_desc">يتجاهل المجلدات التي تحتوي على ملف .nomedia.</string>
+    <string name="scanner_min_duration">الحد الأدنى لمدة المقطع</string>
+    <string name="scanner_min_size">الحد الأدنى لحجم الملف</string>
+    <string name="scanner_included">المجلدات المضمّنة</string>
+    <string name="scanner_excluded">المجلدات المستثناة</string>
+    <string name="scanner_all_folders">كل مجلدات الصوت على الجهاز</string>
+    <string name="scanner_add_included">تضمين مجلد</string>
+    <string name="scanner_add_excluded">استثناء مجلد</string>
+    <string name="report_title">تقرير الفحص</string>
+    <string name="report_added">مضاف</string>
+    <string name="report_changed">معدّل</string>
+    <string name="report_moved">منقول</string>
+    <string name="report_missing">مفقود</string>
+    <string name="report_unreadable">غير قابل للقراءة</string>
+    <string name="report_empty">شغّل فحص المكتبة لمراجعة الملفات المضافة والمعدّلة والمنقولة والمفقودة وغير المقروءة.</string>
+
+    <!-- Theme Studio -->
+    <string name="theme_title">استوديو السمات</string>
+    <string name="theme_mode">وضع الألوان</string>
+    <string name="theme_mode_system">النظام</string>
+    <string name="theme_mode_light">فاتح</string>
+    <string name="theme_mode_dark">داكن</string>
+    <string name="theme_mode_amoled">أموليد</string>
+    <string name="theme_dynamic">ألوان النظام الديناميكية</string>
+    <string name="theme_dynamic_desc">يستخدم ألوان الخلفية في أندرويد 12+.</string>
+    <string name="theme_seed">اللوحة الأساسية</string>
+    <string name="theme_corner">استدارة الزوايا</string>
+    <string name="theme_blur">قوة التمويه</string>
+    <string name="theme_blur_desc">يتحول تلقائياً إلى أسطح صلبة متناسقة في الأجهزة الأقدم.</string>
+    <string name="theme_anim_speed">سرعة الحركة</string>
+    <string name="theme_reduce_motion">تقليل الحركة</string>
+    <string name="theme_haptics">الاستجابة اللمسية</string>
+    <string name="theme_preview_label">معاينة حية</string>
+    <string name="theme_preview_track">مقطوعة العود الليلي</string>
+    <string name="theme_preview_artist">FLAC · 24-bit / 96 kHz</string>
+
+    <!-- Audio Engine / Signal Path -->
+    <string name="audio_title">محرك الصوت</string>
+    <string name="audio_hw_title">عتاد الإخراج</string>
+    <string name="audio_sample_rate">معدل العيّنات الأصلي</string>
+    <string name="audio_frames">الإطارات لكل مخزن</string>
+    <string name="audio_usb_bitperfect">واجهة USB بيت بيرفكت</string>
+    <string name="audio_devices">أجهزة الإخراج المتصلة</string>
+    <string name="audio_signal_path">معاينة مسار الإشارة</string>
+    <string name="audio_eq_preview">منحنى المعادل البارامتري (رياضيات DSP)</string>
+    <string name="audio_eq_desc">حساب حقيقي لمرشحات biquad يشغّل المرحلة الخامسة.</string>
+    <string name="audio_replaygain">وضع ReplayGain</string>
+    <string name="audio_gapless">تشغيل بلا فواصل</string>
+    <string name="audio_crossfade">التلاشي المتقاطع</string>
+
+    <!-- Track Info Sheet -->
+    <string name="track_info_title">معلومات المقطع</string>
+    <string name="info_format">الصيغة</string>
+    <string name="info_duration">المدة</string>
+    <string name="info_size">الحجم</string>
+    <string name="info_bitrate">معدل البت</string>
+    <string name="info_sample_rate">معدل العيّنات</string>
+    <string name="info_path">المسار</string>
+    <string name="info_fingerprint">البصمة</string>
+    <string name="info_close">إغلاق</string>
+
+    <!-- About -->
+    <string name="about_title">حول سونورا</string>
+    <string name="about_privacy_pledge">بلا إعلانات. بلا حسابات. بلا تتبع. لا يستخدم التطبيق الإنترنت في المرحلة الأولى.</string>
+    <string name="about_roadmap">خارطة التنفيذ</string>
+    <string name="about_phase1_status">الحالية · مبنية ومختبرة</string>
+    <string name="about_next_status">مرحلة قادمة</string>
+</resources>

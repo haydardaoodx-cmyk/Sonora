@@ -1,0 +1,191 @@
+package com.example.core.designsystem
+
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+
+val LocalSonoraTokens = staticCompositionLocalOf { SonoraVisualTokens() }
+
+object SonoraTheme {
+    val tokens: SonoraVisualTokens
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalSonoraTokens.current
+}
+
+// Curated Obsidian Vinyl Dark surfaces (warm charcoal-violet, zero cheap pure black unless AMOLED)
+private val ObsidianBackground = Color(0xFF0F0E13)
+private val ObsidianSurfaceLowest = Color(0xFF0A090D)
+private val ObsidianSurfaceLow = Color(0xFF17151C)
+private val ObsidianSurfaceContainer = Color(0xFF1E1B24)
+private val ObsidianSurfaceHigh = Color(0xFF282430)
+private val ObsidianSurfaceHighest = Color(0xFF332E3C)
+private val ObsidianOnSurface = Color(0xFFF3EFF6)
+private val ObsidianOnSurfaceVariant = Color(0xFFC1B9C9)
+private val ObsidianOutline = Color(0xFF8C8496)
+private val ObsidianOutlineVariant = Color(0xFF3D3746)
+
+// Warm Ivory Studio Light surfaces
+private val IvoryBackground = Color(0xFFF9F6F2)
+private val IvorySurfaceLowest = Color(0xFFFFFFFF)
+private val IvorySurfaceLow = Color(0xFFF3EEE8)
+private val IvorySurfaceContainer = Color(0xFFECE6DF)
+private val IvorySurfaceHigh = Color(0xFFE5DDD4)
+private val IvorySurfaceHighest = Color(0xFFDCD3C8)
+private val IvoryOnSurface = Color(0xFF1C191E)
+private val IvoryOnSurfaceVariant = Color(0xFF534C57)
+private val IvoryOutline = Color(0xFF817985)
+private val IvoryOutlineVariant = Color(0xFFD3C9BF)
+
+private fun buildDarkScheme(palette: SeedPalette, amoled: Boolean): ColorScheme {
+    val bg = if (amoled) Color(0xFF000000) else ObsidianBackground
+    val low = if (amoled) Color(0xFF0B0A0E) else ObsidianSurfaceLow
+    val container = if (amoled) Color(0xFF131118) else ObsidianSurfaceContainer
+    val high = if (amoled) Color(0xFF1D1A24) else ObsidianSurfaceHigh
+    val highest = if (amoled) Color(0xFF272330) else ObsidianSurfaceHighest
+
+    return darkColorScheme(
+        primary = palette.primaryDark,
+        onPrimary = Color(0xFF25120A),
+        primaryContainer = palette.primaryDark.copy(alpha = 0.22f),
+        onPrimaryContainer = palette.primaryDark,
+        secondary = palette.secondaryDark,
+        onSecondary = Color(0xFF261C17),
+        secondaryContainer = palette.secondaryDark.copy(alpha = 0.18f),
+        onSecondaryContainer = ObsidianOnSurface,
+        tertiary = palette.tertiaryDark,
+        onTertiary = Color(0xFF22200D),
+        tertiaryContainer = palette.tertiaryDark.copy(alpha = 0.20f),
+        onTertiaryContainer = palette.tertiaryDark,
+        background = bg,
+        onBackground = ObsidianOnSurface,
+        surface = bg,
+        onSurface = ObsidianOnSurface,
+        surfaceVariant = container,
+        onSurfaceVariant = ObsidianOnSurfaceVariant,
+        surfaceContainerLowest = if (amoled) Color(0xFF000000) else ObsidianSurfaceLowest,
+        surfaceContainerLow = low,
+        surfaceContainer = container,
+        surfaceContainerHigh = high,
+        surfaceContainerHighest = highest,
+        outline = ObsidianOutline,
+        outlineVariant = ObsidianOutlineVariant,
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF531B1A),
+        onErrorContainer = Color(0xFFFFDAD6)
+    )
+}
+
+private fun buildLightScheme(palette: SeedPalette): ColorScheme = lightColorScheme(
+    primary = palette.primaryLight,
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = palette.primaryLight.copy(alpha = 0.13f),
+    onPrimaryContainer = palette.primaryLight,
+    secondary = palette.secondaryLight,
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = palette.secondaryLight.copy(alpha = 0.14f),
+    onSecondaryContainer = IvoryOnSurface,
+    tertiary = palette.tertiaryLight,
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = palette.tertiaryLight.copy(alpha = 0.14f),
+    onTertiaryContainer = palette.tertiaryLight,
+    background = IvoryBackground,
+    onBackground = IvoryOnSurface,
+    surface = IvoryBackground,
+    onSurface = IvoryOnSurface,
+    surfaceVariant = IvorySurfaceContainer,
+    onSurfaceVariant = IvoryOnSurfaceVariant,
+    surfaceContainerLowest = IvorySurfaceLowest,
+    surfaceContainerLow = IvorySurfaceLow,
+    surfaceContainer = IvorySurfaceContainer,
+    surfaceContainerHigh = IvorySurfaceHigh,
+    surfaceContainerHighest = IvorySurfaceHighest,
+    outline = IvoryOutline,
+    outlineVariant = IvoryOutlineVariant,
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002)
+)
+
+private fun buildShapes(cornerScale: Float): Shapes {
+    val s = cornerScale.coerceIn(0.4f, 1.5f)
+    return Shapes(
+        extraSmall = RoundedCornerShape((8f * s).dp),
+        small = RoundedCornerShape((12f * s).dp),
+        medium = RoundedCornerShape((18f * s).dp),
+        large = RoundedCornerShape((24f * s).dp),
+        extraLarge = RoundedCornerShape((32f * s).dp)
+    )
+}
+
+@Composable
+fun SonoraTheme(
+    config: ThemeConfig = ThemeConfig(),
+    content: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (config.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK, ThemeMode.AMOLED -> true
+    }
+    val isAmoled = config.themeMode == ThemeMode.AMOLED
+
+    val colorScheme = when {
+        config.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            val base = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (isAmoled) {
+                base.copy(
+                    background = Color.Black,
+                    surface = Color.Black,
+                    surfaceContainerLowest = Color.Black
+                )
+            } else base
+        }
+        isDark -> buildDarkScheme(config.seedPalette, amoled = isAmoled)
+        else -> buildLightScheme(config.seedPalette)
+    }
+
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && config.blurStrengthDp > 0.5f
+
+    val tokens = SonoraVisualTokens(
+        spacing = SonoraSpacing(),
+        motion = SonoraMotion(
+            speedMultiplier = config.animationSpeed,
+            reduceMotion = config.reduceMotion
+        ),
+        themeConfig = config,
+        isDark = isDark,
+        isAmoled = isAmoled,
+        canBlur = canBlur
+    )
+
+    CompositionLocalProvider(LocalSonoraTokens provides tokens) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = sonoraTypography(isRtl = isRtl),
+            shapes = buildShapes(config.cornerScale),
+            content = content
+        )
+    }
+}

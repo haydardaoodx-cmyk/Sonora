@@ -1,0 +1,251 @@
+Build Prompt: The Ultimate Local Music Player
+
+· December 2026 · Working app name: Sonora (rename freely)
+
+
+1. Role and mission
+
+You are a senior Android engineer, audio DSP engineer and product designer. Build Sonora, an offline-first local music player for Android that rivals or beats every existing player in sound quality, design, library management and polish.
+
+Core principles, in priority order:
+
+1. Playback never stutters, stops or loses its place.
+2. The user’s files and data are never damaged or lost.
+3. Simple on the surface, deep underneath. Advanced tools appear only when asked for.
+4. No ads, no account, no tracking. Everything works without internet.
+5. Every screen feels like part of the same app.
+
+2. Technical foundation
+
+- Kotlin, Jetpack Compose, coroutines and Flow. Min SDK 26, target the latest stable SDK.
+- AndroidX Media3 (ExoPlayer and MediaLibraryService), with FFmpeg extensions for formats the platform lacks.
+- Native C++ DSP chain, output through Oboe/AAudio.
+- TagLib for reading and writing tags. Room with FTS for the database. DataStore for settings. WorkManager for background scanning.
+- Clean modular architecture: core-audio, core-library, core-ui, and one module per feature. MVVM with unidirectional data flow and dependency injection.
+- Use real, current APIs. If something is not possible on Android, say so and propose the closest alternative. Never fake a feature.
+
+3. Audio engine
+
+Formats
+
+- MP3, AAC/M4A, ALAC, FLAC, WAV, AIFF, OGG Vorbis, Opus, WMA, APE, WavPack, Musepack, TTA.
+- DSD (DSF, DFF): converted to high-quality PCM, with DoP output for DACs that support it.
+- Module formats (MOD, XM, IT) and MIDI with a selectable SoundFont as optional add-ons.
+- CUE sheets and embedded chapters shown as separate tracks.
+
+Output
+
+- 32-bit float internal processing, sample rates up to 384 kHz where hardware allows.
+- Bit-perfect USB DAC mode (Android 14+ mixer API). It bypasses all DSP, and the UI says so clearly.
+- A Signal Path panel showing source format, decoder, each DSP stage, resampler, output device and final sample rate and bit depth. Show honestly when Android resamples.
+- High-quality resampler with selectable quality. TPDF dithering when reducing bit depth.
+- Bluetooth: display the active codec when the system exposes it.
+
+Playback behavior
+
+- True gapless playback.
+- Crossfade from 0 to 15 s with selectable curves, separate for auto-advance and manual skip, automatically off for consecutive album tracks.
+- ReplayGain (track, album, smart) with preamp and clipping protection, plus on-device EBU R128 analysis for untagged files.
+- Speed 0.25x to 4x, pitch in semitones and cents, linked or independent.
+- Short fades on play, pause and seek, each adjustable.
+- Skip silence, trim start and end per track, A-B repeat, bookmarks.
+- Per-track memory of position (for long files), EQ, volume offset and speed.
+
+DSP
+
+- Graphic EQ (10, 15 or 31 bands) and parametric EQ (filter type, frequency, gain, Q) with a draggable response curve and live spectrum behind it.
+- AutoEq-style headphone profile import. Automatic profile switching per output device.
+- Preamp, limiter, compressor, bass and treble shelves, stereo width, balance, mono, channel swap, crossfeed, convolution reverb with impulse response import.
+- Every module has its own bypass switch. One button compares processed and original at matched loudness.
+- Presets can be saved, renamed, exported and assigned to a device, album, artist or genre.
+
+Queue and controls
+
+- Persistent queue that survives reboot, with multiple saved queues and undo.
+- Play next, add to queue, drag to reorder, swipe to remove, save queue as playlist.
+- Shuffle modes: true random, smart (spreads artists and albums), album shuffle, weighted by rating or neglect.
+- Repeat off, all, one, N times. Stop after current track or album.
+- Sleep timer with fade-out, finish-track option and shake to extend.
+- Configurable headset buttons (1, 2, 3 presses, long press), resume rules for headphones and car Bluetooth, audio focus behavior and pause at zero volume.
+
+4. Design: Material 3 Expressive
+
+Visual language
+
+- Material 3 Expressive components: button groups, split buttons, FAB menu, floating toolbars, wavy progress indicators, loading indicator, morphing shapes.
+- Spring-based motion everywhere. Large, confident headline type with variable fonts. Generous rounded shapes with a clear hierarchy.
+- One design token system for color, type, shape, spacing, elevation and motion. No screen may hardcode these.
+
+Color and themes
+
+- System dynamic color, color extracted from album art (smoothly animated between tracks), or a custom seed color.
+- Light, dark, AMOLED black, scheduled and system modes. Contrast levels. Text must always stay readable over art.
+- Theme studio: edit palette, corner radius, font, density, blur strength and animation style with live preview. Save, export and import themes as files.
+
+Blur and depth
+
+- Frosted mini player, navigation bar, sheets and menus; blurred and tinted album-art backgrounds.
+- Sliders for blur radius, tint, saturation and grain.
+- On devices without blur support, or in battery saver, fall back to solid tonal surfaces with no layout change.
+
+Now Playing
+
+- Several layouts: Classic, Immersive full-bleed art, Vinyl, Cassette, Minimal typography, Lyrics-first, and landscape/tablet two-pane.
+- A layout editor to show, hide, resize and reorder art, titles, rating, tags, quality badge, seek bar and buttons.
+- Seek bar styles: wavy, waveform, thick pill, thin line. Dragging shows a time bubble and gives haptic ticks; sliding the finger away slows scrubbing.
+- Gestures, all remappable: swipe art to skip, swipe down to collapse, swipe up for queue, double-tap sides to seek, long-press art for quick actions.
+
+Animations
+
+- Mini player expands into Now Playing with a continuous shared-element transition that follows the finger and can be reversed midway. Support predictive back.
+- Play/pause icon morphs; its button changes shape. Favorite bursts softly. Lists animate on insert, remove and reorder.
+- Animation speed setting (off to 1.5x) that also respects the system reduce-motion option.
+
+Visualizers
+
+- Spectrum bars, waveform, circular, particles, liquid blob and art-reactive glow, driven by real FFT data.
+- Adjustable sensitivity, color, frame rate and size. Full-screen mode with auto-hiding controls. Paused when not visible.
+
+5. Library management
+
+Scanning
+
+- Choose included and excluded folders; respect .nomedia optionally; ignore short or tiny files by threshold.
+- Fast incremental scan with progress, running in the background. Detect moved or renamed files by fingerprint so ratings, notes and play counts survive.
+- A scan report lists added, changed, missing and unreadable files.
+
+Browsing
+
+- Tabs for Home, Songs, Albums, Artists, Album Artists, Genres, Composers, Years, Folders, Playlists, Moods and Tags. Reorder or hide any.
+- List, grid and compact views with pinch to resize. Sort and group by any field, remembered per screen.
+- Fast scroller with letter bubble. Multi-select with drag-select and batch actions.
+- Album pages with disc grouping, total time, quality badges and versions (remaster, deluxe) grouped together. Artist pages with albums, singles, appearances and most played.
+
+Tags and metadata
+
+- Single and batch tag editor covering all standard and custom fields, multiple artists and genres, embedded art and lyrics.
+- Preview changes before writing, write safely through a temporary copy, keep an undo history.
+- Filename-to-tag and tag-to-filename patterns, capitalization and whitespace cleanup, encoding repair for garbled Arabic and other text.
+- Optional online lookup (MusicBrainz, Cover Art Archive), off by default, never applied without confirmation.
+- Health dashboard: missing tags or art, inconsistent artist spellings, duplicates, low-quality or possibly upscaled files. Nothing is deleted automatically.
+
+Personal layer
+
+- 5-star rating with half stars, favorite, and custom colored tags with groups.
+- Notes on any song, album, artist or playlist: rich text, timestamps that jump to that moment, dated memory entries, searchable.
+- Moods: built-in and custom, each with a color and icon; several per song with intensity. A swipe-card Tagging session makes labelling fast.
+- Optional on-device suggestions for mood, energy and BPM, clearly marked as suggestions.
+
+Playlists
+
+- Manual playlists with folders, custom covers, descriptions, pinning, duplicate warning.
+- Smart playlists with a visual rule builder: nested AND/OR/NOT groups over any tag, rating, mood, note text, play count, skip count, last played, date added, duration, format or folder. Sort, limit and live preview.
+- Ready-made ones: Recently added, Most played, Forgotten favorites, Never played, Short on time.
+- Import and export M3U, M3U8, PLS and XSPF with relative path options.
+
+Search
+
+- Instant search across titles, artists, albums, lyrics, notes and tags.
+- Typo tolerance; Arabic normalization (alef forms, ta marbuta, ya, diacritics).
+- Filter chips, query syntax such as mood:calm year:>2015, recent and saved searches.
+
+6. Features that set it apart
+
+Lyrics
+
+- Embedded, LRC and word-by-word synced lyrics; large animated view with tap-to-seek.
+- Built-in sync editor, offset adjustment, translation and transliteration lines, proper right-to-left layout.
+- Optional online fetch, off by default. Share a few lines as a styled card.
+
+Discovery from your own library
+
+- Home screen with continue listening, daily mixes by mood and time of day, “on this day”, rediscover and recently added. All computed on the device.
+- “Play similar” using genre, mood, BPM, key, era and listening habits, with a short reason for each pick.
+- DJ-like auto-mix (optional): orders by BPM and key and blends intros with outros.
+
+Statistics
+
+- Listening time, top items, streaks, calendar heatmap, hour-of-day chart, format breakdown.
+- Monthly and yearly animated recaps, shareable as images. Export raw history as CSV or JSON. Private session mode that records nothing.
+
+Tools
+
+- Ringtone and clip cutter with fades, saved as a new file.
+- Long-audio mode for lectures and audiobooks: chapters, per-file position, speed, bookmarks with notes.
+- Alarm that plays a chosen playlist with gradual volume.
+- Car mode with very large controls, and Android Auto with browsing and search.
+- Wear OS remote (later phase), Chromecast and DLNA casting (later phase), automation intents for Tasker.
+- Optional Last.fm and ListenBrainz scrobbling with an offline queue.
+
+System integration
+
+- Media notification and lock screen controls with art, favorite and shuffle actions.
+- Resizable home-screen widgets (tiny, bar, square, large with queue) with theme and transparency options.
+- Quick Settings tile, app shortcuts, headset and keyboard controls, open-with support for audio files.
+
+7. Screens and small details
+
+Navigation
+
+- Bottom bar (rail on large screens): Home, Library, Search, More. The mini player floats above it.
+- Mini player: art, scrolling title, artist, play/pause, next, thin progress. Swipe sideways to change track, up to expand, down to dismiss and stop.
+- Back always returns to the previous place with scroll position intact.
+
+First run
+
+- Three short steps: welcome, permission with a plain explanation, folder and theme choice. Skippable. Music is playable while the scan is still running.
+
+Settings
+
+- Sections: Audio, Playback, Library, Appearance, Now Playing, Gestures, Lyrics, Notifications and widgets, Backup, Privacy, About.
+- Settings search, one-line explanation under every technical option, reset per section, Simple and Advanced modes.
+
+States and errors
+
+- Every screen has designed loading, empty and error states with one clear action.
+- Missing file: mark it, skip it, offer to locate it. Corrupt file: skip and log it. USB DAC unplugged: pause.
+- Destructive actions ask for confirmation or offer undo.
+- Menus keep the same order everywhere: play, queue, playlist, go to, edit, share, info, delete.
+
+Feel
+
+- Meaningful haptics with an off switch. Consistent icons. Numbers use tabular figures so timers do not jitter.
+- A song info sheet shows path, format, codec, bitrate, sample rate, bit depth, size, loudness, dates and play history.
+
+8. Data safety, privacy and accessibility
+
+- Automatic and manual backup of ratings, tags, notes, moods, playlists, statistics, EQ presets and themes into one file. Restore with preview, matching files even if paths changed.
+- Handle scoped storage correctly and request only the permissions actually needed, each at the moment of use.
+- Network access only for features the user switches on. No analytics. Crash logs stay local unless the user shares them.
+- TalkBack labels, 48 dp touch targets, font scaling to 200%, high contrast, reduce motion, color never the only signal.
+- Full English and Arabic localization with correct right-to-left layouts. Seek bar and media controls follow platform direction conventions.
+
+9. Performance targets
+
+- Cold start under 1 s on a mid-range phone.
+- Smooth 60 to 120 fps scrolling with a 50,000-track library.
+- Playback starts within 200 ms of a tap.
+- Low battery use with the screen off; blur and visualizers fully stop when hidden.
+- Survives aggressive background killing, and explains how to exempt the app if the phone maker stops it.
+
+10. Delivery plan and rules
+
+Build in this order. Each phase must compile, run and be tested before the next begins.
+
+1. Architecture, design system, permissions, scanner, database.
+2. Playback service, queue, notification, mini player, Now Playing.
+3. Library browsing, search, playlists.
+4. Tag editor, ratings, custom tags, notes, moods, smart playlists.
+5. DSP, EQ, ReplayGain, gapless and crossfade, USB DAC.
+6. Theming, blur, animations, layout editor, visualizers.
+7. Lyrics, statistics, widgets, Android Auto, backup.
+8. Casting, Wear OS, auto-mix and other extras, then performance and accessibility passes.
+
+Rules for every phase:
+
+- Before coding, show the file tree, key decisions and any risks, then ask only the questions that block you.
+- Give complete files with no placeholders or “rest of code here”, including Gradle configuration and pinned library versions.
+- Add unit tests for audio math, smart playlist rules, scanning and tag writing. Test tag writing on copies.
+- End with a checklist: what works, what is missing, how to test it on a real phone.
+
+Start now with Phase 1.

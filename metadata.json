@@ -1,0 +1,6 @@
+{
+  "name": "Sonora",
+  "description": "Offline-first local music player with expressive Material 3 design, smart library scanning, Arabic/English RTL support, and audiophile DSP foundations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
