@@ -1,19 +1,13 @@
 package com.example.feature.player
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,14 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,25 +32,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.core.audio.playback.PlaybackUiState
+import com.example.core.designsystem.MorphingPlayPauseButton
+import com.example.core.designsystem.SkipKickIconButton
+import com.example.core.designsystem.SonoraShapeId
+import com.example.core.designsystem.SonoraShapes
 import com.example.core.designsystem.SonoraTheme
 import com.example.core.ui.SonoraArtwork
 
 /**
- * Floating frosted/tonal Mini Player resting above the NavigationBar.
- * Supports tap or swipe-up to expand into Now Playing (with shared-element art/title transition)
- * and horizontal swipe to skip previous/next.
+ * Material 3 Expressive floating Mini Player resting above the NavigationBar.
+ * Features: high-contrast primary/onPrimary morphing play/pause button,
+ * live LinearWavyProgressIndicator, shaped artwork (zero ghost rectangles),
+ * directional skip kick, swipe gestures, and shared-element transition to Now Playing.
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MiniPlayerBar(
     playback: PlaybackUiState,
     sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -71,31 +63,31 @@ fun MiniPlayerBar(
     modifier: Modifier = Modifier
 ) {
     val item = playback.currentItem ?: return
-    val motion = SonoraTheme.tokens.motion
+    val tokens = SonoraTheme.tokens
+    val shapesCfg = tokens.themeConfig.shapeTargets
     var dragH by remember { mutableFloatStateOf(0f) }
     var dragV by remember { mutableFloatStateOf(0f) }
     val progress = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    val playCorner by animateDpAsState(
-        targetValue = if (playback.isPlaying) 12.dp else 24.dp,
-        animationSpec = motion.expressiveSpring(),
-        label = "mini_play_corner"
-    )
+    val artShapeId = remember(shapesCfg.miniPlayerArt, shapesCfg.randomPerSong, item.trackId) {
+        SonoraShapes.resolveForTrack(shapesCfg.miniPlayerArt, shapesCfg.randomPerSong, item.trackId)
+    }
+    val artShape = remember(artShapeId, tokens.themeConfig.cornerScale) {
+        SonoraShapes.shapeFor(artShapeId, tokens.themeConfig.cornerScale)
+    }
 
     with(sharedTransitionScope) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                alpha = if (SonoraTheme.tokens.canBlur) 0.92f else 0.98f
-            ),
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
-            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 10.dp,
+            shape = MaterialTheme.shapes.extraLarge,
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-                .clip(MaterialTheme.shapes.large)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clip(MaterialTheme.shapes.extraLarge)
                 .pointerInput(item.instanceId) {
                     detectHorizontalDragGestures(
                         onDragStart = { dragH = 0f },
@@ -121,18 +113,21 @@ fun MiniPlayerBar(
                 .testTag("mini_player_bar")
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     progress = { progress },
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    amplitude = { if (playback.isPlaying && !tokens.motion.reduceMotion) 1f else 0f },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.5.dp),
-                    trackColor = Color.Transparent
+                        .height(8.dp)
+                        .padding(horizontal = 16.dp)
                 )
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SonoraArtwork(
@@ -140,12 +135,12 @@ fun MiniPlayerBar(
                         filePath = item.filePath,
                         albumId = item.albumId,
                         contentDescription = item.album.ifBlank { item.title },
-                        shape = MaterialTheme.shapes.small,
+                        shape = artShape,
                         iconSize = 22.dp,
                         maxDecodePx = 256,
                         onAccentColor = onAccentColor,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(50.dp)
                             .sharedElement(
                                 sharedContentState = rememberSharedContentState(key = "artwork_${item.instanceId}"),
                                 animatedVisibilityScope = animatedVisibilityScope
@@ -156,11 +151,11 @@ fun MiniPlayerBar(
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = item.title,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             modifier = Modifier
@@ -183,42 +178,26 @@ fun MiniPlayerBar(
                         )
                     }
 
-                    // Morphing Play/Pause control
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(playCorner))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .clickable(onClick = onTogglePlayPause)
-                            .testTag("mini_player_play_pause"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedContent(
-                            targetState = playback.isPlaying,
-                            transitionSpec = {
-                                scaleIn(motion.expressiveSpring()) togetherWith scaleOut(motion.expressiveSpring())
-                            },
-                            label = "mini_play_icon"
-                        ) { playing ->
-                            Icon(
-                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(if (playing) R.string.np_pause else R.string.np_play),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                    }
+                    Spacer(modifier = Modifier.width(6.dp))
 
-                    IconButton(
+                    MorphingPlayPauseButton(
+                        isPlaying = playback.isPlaying,
+                        size = 48.dp,
+                        iconSize = 26.dp,
+                        baseShape = shapesCfg.playButton,
+                        playingShape = SonoraShapeId.CIRCLE,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier.testTag("mini_player_play_pause")
+                    )
+
+                    SkipKickIconButton(
+                        isNext = true,
                         onClick = onNext,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.testTag("mini_player_next")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = stringResource(R.string.np_next),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    )
                 }
             }
         }

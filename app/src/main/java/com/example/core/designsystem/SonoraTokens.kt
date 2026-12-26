@@ -9,8 +9,9 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 /**
- * Single source of truth for Sonora's visual tokens:
- * spacing, shapes, motion, theme modes, palettes, layouts, seek styles, gestures & visualizers.
+ * Single source of truth for Sonora's Material 3 Expressive visual tokens:
+ * spacing, motion intensity, 20 bold palettes, 6 palette styles, 10 font presets,
+ * 36 expressive shapes across 9 separate targets, layouts, seek styles, gestures & visualizers.
  */
 @Immutable
 data class SonoraSpacing(
@@ -25,14 +26,34 @@ data class SonoraSpacing(
     val touchTarget: Dp = 48.dp
 )
 
+enum class ExpressiveIntensity(
+    val id: String,
+    val label: String,
+    val damping: Float,
+    val stiffness: Float,
+    val pressScale: Float,
+    val staggerDelayMs: Int,
+    val kickPx: Float
+) {
+    CALM("calm", "Calm", Spring.DampingRatioNoBouncy, Spring.StiffnessMedium, 0.96f, 20, 6f),
+    EXPRESSIVE("expressive", "Expressive", Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow, 0.92f, 38, 12f),
+    WILD("wild", "Wild", Spring.DampingRatioLowBouncy, Spring.StiffnessLow, 0.87f, 52, 20f);
+
+    companion object {
+        fun fromId(id: String): ExpressiveIntensity =
+            entries.firstOrNull { it.id == id } ?: EXPRESSIVE
+    }
+}
+
 @Immutable
 data class SonoraMotion(
     val speedMultiplier: Float = 1f,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val intensity: ExpressiveIntensity = ExpressiveIntensity.EXPRESSIVE
 ) {
     fun <T> expressiveSpring(
-        dampingRatio: Float = Spring.DampingRatioMediumBouncy,
-        stiffness: Float = Spring.StiffnessMediumLow
+        dampingRatio: Float = intensity.damping,
+        stiffness: Float = intensity.stiffness
     ) = if (reduceMotion || speedMultiplier <= 0.05f) {
         spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)
     } else {
@@ -45,6 +66,15 @@ data class SonoraMotion(
     val spatialDurationMs: Int
         get() = if (reduceMotion || speedMultiplier <= 0.05f) 0
         else (280f / speedMultiplier.coerceIn(0.4f, 1.5f)).toInt()
+
+    val effectivePressScale: Float
+        get() = if (reduceMotion || speedMultiplier <= 0.05f) 1f else intensity.pressScale
+
+    val effectiveKickPx: Float
+        get() = if (reduceMotion || speedMultiplier <= 0.05f) 0f else intensity.kickPx
+
+    val effectiveStaggerMs: Int
+        get() = if (reduceMotion || speedMultiplier <= 0.05f) 0 else intensity.staggerDelayMs
 }
 
 enum class ThemeMode(val id: String, val label: String) {
@@ -60,6 +90,209 @@ enum class ColorSource(val id: String, val label: String) {
     ALBUM_ART("album_art", "Album Art"),
     PALETTE("palette", "Palette"),
     CUSTOM("custom", "Custom")
+}
+
+enum class PaletteStyle(val id: String, val label: String) {
+    TONAL("tonal", "Tonal"),
+    VIBRANT("vibrant", "Vibrant"),
+    EXPRESSIVE("expressive", "Expressive"),
+    FIDELITY("fidelity", "Fidelity"),
+    RAINBOW("rainbow", "Rainbow"),
+    MONOCHROME("monochrome", "Monochrome");
+
+    companion object {
+        fun fromId(id: String): PaletteStyle =
+            entries.firstOrNull { it.id == id } ?: EXPRESSIVE
+    }
+}
+
+enum class FontPreset(
+    val id: String,
+    val label: String,
+    val pairDescription: String,
+    val supportsWidth: Boolean = false,
+    val supportsRoundness: Boolean = false,
+    val defaultDisplayWeight: Int = 700,
+    val defaultDisplayWidth: Float = 100f
+) {
+    GOOGLE_SANS_FLEX(
+        id = "google_sans_flex",
+        label = "Google Sans Flex",
+        pairDescription = "Google Sans Flex + Readex Pro",
+        supportsWidth = true,
+        supportsRoundness = true,
+        defaultDisplayWeight = 700,
+        defaultDisplayWidth = 100f
+    ),
+    ROBOTO_FLEX(
+        id = "roboto_flex",
+        label = "Roboto Flex Wide",
+        pairDescription = "Roboto Flex + Alexandria",
+        supportsWidth = true,
+        supportsRoundness = false,
+        defaultDisplayWeight = 800,
+        defaultDisplayWidth = 118f
+    ),
+    UNBOUNDED(
+        id = "unbounded",
+        label = "Unbounded",
+        pairDescription = "Unbounded + Figtree + Changa",
+        defaultDisplayWeight = 700
+    ),
+    BRICOLAGE(
+        id = "bricolage",
+        label = "Bricolage Grotesque",
+        pairDescription = "Bricolage + DM Sans + Cairo",
+        supportsWidth = true,
+        defaultDisplayWeight = 700
+    ),
+    FRAUNCES(
+        id = "fraunces",
+        label = "Fraunces Editorial",
+        pairDescription = "Fraunces + Nunito + El Messiri",
+        defaultDisplayWeight = 700
+    ),
+    SYNE(
+        id = "syne",
+        label = "Syne Kinetic",
+        pairDescription = "Syne + Outfit + Tajawal",
+        defaultDisplayWeight = 800
+    ),
+    SPACE_GROTESK(
+        id = "space_grotesk",
+        label = "Space Grotesk",
+        pairDescription = "Space Grotesk + Jakarta + IBM Arabic",
+        defaultDisplayWeight = 700
+    ),
+    BALOO(
+        id = "baloo",
+        label = "Baloo Bhaijaan 2",
+        pairDescription = "Baloo + Nunito + Baloo Arabic",
+        defaultDisplayWeight = 700
+    ),
+    RUBIK(
+        id = "rubik",
+        label = "Rubik Lexend",
+        pairDescription = "Rubik + Lexend + Rubik Arabic",
+        defaultDisplayWeight = 700
+    ),
+    LALEZAR(
+        id = "lalezar",
+        label = "Lalezar Poster",
+        pairDescription = "Lalezar + Sora + Almarai",
+        defaultDisplayWeight = 700
+    );
+
+    companion object {
+        fun fromId(id: String): FontPreset =
+            entries.firstOrNull { it.id == id } ?: GOOGLE_SANS_FLEX
+    }
+}
+
+enum class SonoraShapeId(val id: String, val label: String) {
+    CIRCLE("circle", "Circle"),
+    SQUARE("square", "Square"),
+    SLANTED("slanted", "Slanted"),
+    ARCH("arch", "Arch"),
+    FAN("fan", "Fan"),
+    ARROW("arrow", "Arrow"),
+    SEMI_CIRCLE("semi_circle", "Semi"),
+    OVAL("oval", "Oval"),
+    PILL("pill", "Pill"),
+    TRIANGLE("triangle", "Triangle"),
+    DIAMOND("diamond", "Diamond"),
+    CLAM_SHELL("clam_shell", "Clamshell"),
+    PENTAGON("pentagon", "Pentagon"),
+    GEM("gem", "Gem"),
+    SUNNY("sunny", "Sunny"),
+    VERY_SUNNY("very_sunny", "Very Sunny"),
+    COOKIE_4("cookie_4", "Cookie 4"),
+    COOKIE_6("cookie_6", "Cookie 6"),
+    COOKIE_7("cookie_7", "Cookie 7"),
+    COOKIE_9("cookie_9", "Cookie 9"),
+    COOKIE_12("cookie_12", "Cookie 12"),
+    GHOSTISH("ghostish", "Ghost"),
+    CLOVER_4("clover_4", "Clover 4"),
+    CLOVER_8("clover_8", "Clover 8"),
+    BURST("burst", "Burst"),
+    SOFT_BURST("soft_burst", "Soft Burst"),
+    BOOM("boom", "Boom"),
+    SOFT_BOOM("soft_boom", "Soft Boom"),
+    FLOWER("flower", "Flower"),
+    PUFFY("puffy", "Puffy"),
+    PUFFY_DIAMOND("puffy_diamond", "Puffy Gem"),
+    PIXEL_CIRCLE("pixel_circle", "Pixel Circle"),
+    PIXEL_TRIANGLE("pixel_triangle", "Pixel Tri"),
+    BUN("bun", "Bun"),
+    HEART("heart", "Heart"),
+    STAR("star", "Star");
+
+    companion object {
+        fun fromId(id: String): SonoraShapeId =
+            entries.firstOrNull { it.id == id } ?: COOKIE_9
+    }
+}
+
+@Immutable
+data class ShapeTargets(
+    val globalPreset: SonoraShapeId = SonoraShapeId.COOKIE_9,
+    val albumArt: SonoraShapeId = SonoraShapeId.COOKIE_9,
+    val artistImage: SonoraShapeId = SonoraShapeId.FLOWER,
+    val playButton: SonoraShapeId = SonoraShapeId.COOKIE_7,
+    val playerButtons: SonoraShapeId = SonoraShapeId.PILL,
+    val miniPlayerArt: SonoraShapeId = SonoraShapeId.COOKIE_6,
+    val listRows: SonoraShapeId = SonoraShapeId.SQUARE,
+    val tabs: SonoraShapeId = SonoraShapeId.PILL,
+    val badges: SonoraShapeId = SonoraShapeId.PILL,
+    val cards: SonoraShapeId = SonoraShapeId.SQUARE,
+    val randomPerSong: Boolean = false,
+    val rotateWhilePlaying: Boolean = true
+) {
+    fun applyGlobal(preset: SonoraShapeId): ShapeTargets = copy(
+        globalPreset = preset,
+        albumArt = preset,
+        artistImage = preset,
+        playButton = preset,
+        playerButtons = preset,
+        miniPlayerArt = preset,
+        tabs = preset,
+        badges = preset
+    )
+
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("globalPreset", globalPreset.id)
+        put("albumArt", albumArt.id)
+        put("artistImage", artistImage.id)
+        put("playButton", playButton.id)
+        put("playerButtons", playerButtons.id)
+        put("miniPlayerArt", miniPlayerArt.id)
+        put("listRows", listRows.id)
+        put("tabs", tabs.id)
+        put("badges", badges.id)
+        put("cards", cards.id)
+        put("randomPerSong", randomPerSong)
+        put("rotateWhilePlaying", rotateWhilePlaying)
+    }
+
+    companion object {
+        fun fromJsonObject(o: JSONObject?): ShapeTargets {
+            if (o == null) return ShapeTargets()
+            return ShapeTargets(
+                globalPreset = SonoraShapeId.fromId(o.optString("globalPreset", SonoraShapeId.COOKIE_9.id)),
+                albumArt = SonoraShapeId.fromId(o.optString("albumArt", SonoraShapeId.COOKIE_9.id)),
+                artistImage = SonoraShapeId.fromId(o.optString("artistImage", SonoraShapeId.FLOWER.id)),
+                playButton = SonoraShapeId.fromId(o.optString("playButton", SonoraShapeId.COOKIE_7.id)),
+                playerButtons = SonoraShapeId.fromId(o.optString("playerButtons", SonoraShapeId.PILL.id)),
+                miniPlayerArt = SonoraShapeId.fromId(o.optString("miniPlayerArt", SonoraShapeId.COOKIE_6.id)),
+                listRows = SonoraShapeId.fromId(o.optString("listRows", SonoraShapeId.SQUARE.id)),
+                tabs = SonoraShapeId.fromId(o.optString("tabs", SonoraShapeId.PILL.id)),
+                badges = SonoraShapeId.fromId(o.optString("badges", SonoraShapeId.PILL.id)),
+                cards = SonoraShapeId.fromId(o.optString("cards", SonoraShapeId.SQUARE.id)),
+                randomPerSong = o.optBoolean("randomPerSong", false),
+                rotateWhilePlaying = o.optBoolean("rotateWhilePlaying", true)
+            )
+        }
+    }
 }
 
 enum class NowPlayingLayout(val id: String, val label: String) {
@@ -99,9 +332,13 @@ enum class GestureAction(val id: String, val label: String) {
     QUICK_INFO("quick_info", "Track Info")
 }
 
+/**
+ * 20 bold, saturated expressive palettes (preserving original 6 enum IDs for compatibility).
+ */
 enum class SeedPalette(
     val id: String,
     val displayName: String,
+    val seedColor: Color,
     val primaryDark: Color,
     val secondaryDark: Color,
     val tertiaryDark: Color,
@@ -110,64 +347,104 @@ enum class SeedPalette(
     val tertiaryLight: Color
 ) {
     TERRACOTTA(
-        id = "terracotta",
-        displayName = "Amber Vinyl",
-        primaryDark = Color(0xFFFF9B66),
-        secondaryDark = Color(0xFFE6BEAA),
-        tertiaryDark = Color(0xFFCBBF86),
-        primaryLight = Color(0xFF9F4314),
-        secondaryLight = Color(0xFF775749),
-        tertiaryLight = Color(0xFF665F2D)
+        "terracotta", "Electric Coral", Color(0xFFFF5A36),
+        Color(0xFFFF7A59), Color(0xFFFFB27D), Color(0xFF4CE0B3),
+        Color(0xFFD63B1F), Color(0xFF9C4D27), Color(0xFF007D5B)
     ),
     COBALT(
-        id = "cobalt",
-        displayName = "Studio Cobalt",
-        primaryDark = Color(0xFF9CC0FF),
-        secondaryDark = Color(0xFFB9C7E0),
-        tertiaryDark = Color(0xFFDABDE8),
-        primaryLight = Color(0xFF285EA7),
-        secondaryLight = Color(0xFF545F71),
-        tertiaryLight = Color(0xFF6D5676)
+        "cobalt", "Hyper Cobalt", Color(0xFF2D6BFF),
+        Color(0xFF6B9BFF), Color(0xFF9AD0FF), Color(0xFFFF7AA2),
+        Color(0xFF1A52E0), Color(0xFF39619E), Color(0xFFC23069)
     ),
     EMERALD(
-        id = "emerald",
-        displayName = "Acoustic Sage",
-        primaryDark = Color(0xFF83D9A6),
-        secondaryDark = Color(0xFFB4CCB9),
-        tertiaryDark = Color(0xFFA2CDDC),
-        primaryLight = Color(0xFF136B42),
-        secondaryLight = Color(0xFF4F6355),
-        tertiaryLight = Color(0xFF3A6472)
+        "emerald", "Emerald Pulse", Color(0xFF00C27A),
+        Color(0xFF3FE8A2), Color(0xFF7CE8D8), Color(0xFFFFC847),
+        Color(0xFF008051), Color(0xFF006D63), Color(0xFFA06400)
     ),
     ROSE(
-        id = "rose",
-        displayName = "Velvet Rose",
-        primaryDark = Color(0xFFFFB1C4),
-        secondaryDark = Color(0xFFE3BDC5),
-        tertiaryDark = Color(0xFFF0BC92),
-        primaryLight = Color(0xFF98405C),
-        secondaryLight = Color(0xFF74565D),
-        tertiaryLight = Color(0xFF7C5635)
+        "rose", "Neon Magenta", Color(0xFFFF2E7E),
+        Color(0xFFFF6BA3), Color(0xFFFFB0C9), Color(0xFF6CE5FF),
+        Color(0xFFC70F5A), Color(0xFF944267), Color(0xFF006C8A)
     ),
     OCHRE(
-        id = "ochre",
-        displayName = "Desert Brass",
-        primaryDark = Color(0xFFF2C86B),
-        secondaryDark = Color(0xFFD8C4A0),
-        tertiaryDark = Color(0xFFA9D0A8),
-        primaryLight = Color(0xFF7A5900),
-        secondaryLight = Color(0xFF6C5D3F),
-        tertiaryLight = Color(0xFF4B664A)
+        "ochre", "Solar Amber", Color(0xFFFFA800),
+        Color(0xFFFFC142), Color(0xFFFFDF7A), Color(0xFF8C7BFF),
+        Color(0xFF9E6200), Color(0xFF7C5A00), Color(0xFF5138C7)
     ),
     SLATE(
-        id = "slate",
-        displayName = "Graphite",
-        primaryDark = Color(0xFFC4C8DE),
-        secondaryDark = Color(0xFFBDC2CE),
-        tertiaryDark = Color(0xFFE2B8C9),
-        primaryLight = Color(0xFF4B526E),
-        secondaryLight = Color(0xFF5B5E68),
-        tertiaryLight = Color(0xFF755261)
+        "slate", "Deep Indigo", Color(0xFF5B55FF),
+        Color(0xFF9691FF), Color(0xFFC1B9FF), Color(0xFFFF88B8),
+        Color(0xFF4139D9), Color(0xFF534E9E), Color(0xFFAD2E6F)
+    ),
+    ACID_LIME(
+        "acid_lime", "Acid Lime", Color(0xFF8BE000),
+        Color(0xFFA8F229), Color(0xFF5FE8A8), Color(0xFFFF6BE8),
+        Color(0xFF467800), Color(0xFF006D49), Color(0xFFA61F93)
+    ),
+    PLASMA_VIOLET(
+        "plasma_violet", "Plasma Violet", Color(0xFF9D2BFF),
+        Color(0xFFC178FF), Color(0xFFFF86D5), Color(0xFF48E5FF),
+        Color(0xFF7400CC), Color(0xFF9E2C7E), Color(0xFF006B82)
+    ),
+    CRIMSON(
+        "crimson", "Crimson Velvet", Color(0xFFE5193B),
+        Color(0xFFFF6477), Color(0xFFFFA885), Color(0xFF66D1FF),
+        Color(0xFFB8002A), Color(0xFF9A3C26), Color(0xFF006996)
+    ),
+    CYBER_CYAN(
+        "cyber_cyan", "Cyber Cyan", Color(0xFF00B8D4),
+        Color(0xFF4AE8FF), Color(0xFF7CC4FF), Color(0xFFFF8A5B),
+        Color(0xFF006E82), Color(0xFF1F5D99), Color(0xFFB84319)
+    ),
+    SUNSET_TANGERINE(
+        "sunset_tangerine", "Sunset Tangerine", Color(0xFFFF6D00),
+        Color(0xFFFF9547), Color(0xFFFFC95C), Color(0xFF5CA4FF),
+        Color(0xFFB84600), Color(0xFF8C5C00), Color(0xFF1E5CB8)
+    ),
+    MINT_SHOCK(
+        "mint_shock", "Mint Shock", Color(0xFF00E5B0),
+        Color(0xFF5CF2CC), Color(0xFF7AD9FF), Color(0xFFFF7BAC),
+        Color(0xFF00785B), Color(0xFF00658F), Color(0xFFB82B63)
+    ),
+    ROYAL_BERRY(
+        "royal_berry", "Royal Berry", Color(0xFFC2185B),
+        Color(0xFFFF6BA3), Color(0xFFD69BFF), Color(0xFFFFCF5C),
+        Color(0xFF940D46), Color(0xFF7235A8), Color(0xFF8A5D00)
+    ),
+    LASER_GOLD(
+        "laser_gold", "Laser Gold", Color(0xFFFFC400),
+        Color(0xFFFFD84D), Color(0xFFFFAB5C), Color(0xFF52E5B7),
+        Color(0xFF876400), Color(0xFF9E4B00), Color(0xFF007352)
+    ),
+    MIDNIGHT_TEAL(
+        "midnight_teal", "Midnight Teal", Color(0xFF009688),
+        Color(0xFF4DE0CF), Color(0xFF81D4FA), Color(0xFFFF9E7A),
+        Color(0xFF00695C), Color(0xFF00638C), Color(0xFFB34722)
+    ),
+    LAVA_ORANGE(
+        "lava_orange", "Lava Orange", Color(0xFFFF3D00),
+        Color(0xFFFF784E), Color(0xFFFFB74D), Color(0xFF40E0D0),
+        Color(0xFFBF2B00), Color(0xFF995100), Color(0xFF007067)
+    ),
+    ORCHID_POP(
+        "orchid_pop", "Orchid Pop", Color(0xFFE040FB),
+        Color(0xFFEA80FC), Color(0xFFFF80AB), Color(0xFF69F0AE),
+        Color(0xFF9C00BA), Color(0xFFAD1457), Color(0xFF00733F)
+    ),
+    SAPPHIRE_WAVE(
+        "sapphire_wave", "Sapphire Wave", Color(0xFF0055FF),
+        Color(0xFF699EFF), Color(0xFF40E0FF), Color(0xFFFFC14D),
+        Color(0xFF003DC2), Color(0xFF006782), Color(0xFF8F5D00)
+    ),
+    MATCHA_VOLT(
+        "matcha_volt", "Matcha Volt", Color(0xFF43A047),
+        Color(0xFF7BE880), Color(0xFFC0F05C), Color(0xFFFF7AA8),
+        Color(0xFF25752A), Color(0xFF537500), Color(0xFFB02C60)
+    ),
+    ROSE_QUARTZ(
+        "rose_quartz", "Rose Quartz", Color(0xFFFF4D8D),
+        Color(0xFFFF82B2), Color(0xFFFFC2A3), Color(0xFF77B5FF),
+        Color(0xFFC21E5E), Color(0xFF964F31), Color(0xFF1E5CB8)
     );
 
     companion object {
@@ -178,15 +455,24 @@ enum class SeedPalette(
 @Immutable
 data class ThemeConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val useDynamicColor: Boolean = true,
-    val colorSource: ColorSource = ColorSource.SYSTEM,
-    val seedPalette: SeedPalette = SeedPalette.TERRACOTTA,
-    val customSeedArgb: Long = 0xFFFF9B66,
+    val useDynamicColor: Boolean = false,
+    val colorSource: ColorSource = ColorSource.PALETTE,
+    val paletteStyle: PaletteStyle = PaletteStyle.EXPRESSIVE,
+    val seedPalette: SeedPalette = SeedPalette.PLASMA_VIOLET,
+    val customSeedArgb: Long = 0xFFFF5A36,
+    val contrastLevel: Float = 0.45f,
+    val fontPreset: FontPreset = FontPreset.GOOGLE_SANS_FLEX,
+    val fontScale: Float = 1.0f,
+    val fontWeightOffset: Int = 0,
+    val fontWidth: Float = 100f,
+    val fontRoundness: Float = 40f,
+    val intensity: ExpressiveIntensity = ExpressiveIntensity.EXPRESSIVE,
+    val shapeTargets: ShapeTargets = ShapeTargets(),
     val cornerScale: Float = 1.0f,
     val densityScale: Float = 1.0f,
     val blurStrengthDp: Float = 18f,
     val blurTintAlpha: Float = 0.72f,
-    val blurSaturation: Float = 1.0f,
+    val blurSaturation: Float = 1.15f,
     val blurGrain: Float = 0.08f,
     val animationSpeed: Float = 1.0f,
     val reduceMotion: Boolean = false,
@@ -206,8 +492,17 @@ data class ThemeConfig(
         put("themeMode", themeMode.id)
         put("useDynamicColor", useDynamicColor)
         put("colorSource", colorSource.id)
+        put("paletteStyle", paletteStyle.id)
         put("seedPalette", seedPalette.id)
         put("customSeedArgb", customSeedArgb)
+        put("contrastLevel", contrastLevel.toDouble())
+        put("fontPreset", fontPreset.id)
+        put("fontScale", fontScale.toDouble())
+        put("fontWeightOffset", fontWeightOffset)
+        put("fontWidth", fontWidth.toDouble())
+        put("fontRoundness", fontRoundness.toDouble())
+        put("intensity", intensity.id)
+        put("shapeTargets", shapeTargets.toJsonObject())
         put("cornerScale", cornerScale.toDouble())
         put("densityScale", densityScale.toDouble())
         put("blurStrengthDp", blurStrengthDp.toDouble())
@@ -234,15 +529,24 @@ data class ThemeConfig(
             val o = JSONObject(raw)
             ThemeConfig(
                 themeMode = ThemeMode.entries.firstOrNull { it.id == o.optString("themeMode") } ?: ThemeMode.DARK,
-                useDynamicColor = o.optBoolean("useDynamicColor", true),
-                colorSource = ColorSource.entries.firstOrNull { it.id == o.optString("colorSource") } ?: ColorSource.SYSTEM,
+                useDynamicColor = o.optBoolean("useDynamicColor", false),
+                colorSource = ColorSource.entries.firstOrNull { it.id == o.optString("colorSource") } ?: ColorSource.PALETTE,
+                paletteStyle = PaletteStyle.fromId(o.optString("paletteStyle", PaletteStyle.EXPRESSIVE.id)),
                 seedPalette = SeedPalette.fromId(o.optString("seedPalette")),
-                customSeedArgb = o.optLong("customSeedArgb", 0xFFFF9B66),
+                customSeedArgb = o.optLong("customSeedArgb", 0xFFFF5A36),
+                contrastLevel = o.optDouble("contrastLevel", 0.45).toFloat().coerceIn(0f, 1f),
+                fontPreset = FontPreset.fromId(o.optString("fontPreset", FontPreset.GOOGLE_SANS_FLEX.id)),
+                fontScale = o.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.3f),
+                fontWeightOffset = o.optInt("fontWeightOffset", 0).coerceIn(-200, 300),
+                fontWidth = o.optDouble("fontWidth", 100.0).toFloat().coerceIn(75f, 125f),
+                fontRoundness = o.optDouble("fontRoundness", 40.0).toFloat().coerceIn(0f, 100f),
+                intensity = ExpressiveIntensity.fromId(o.optString("intensity", ExpressiveIntensity.EXPRESSIVE.id)),
+                shapeTargets = ShapeTargets.fromJsonObject(o.optJSONObject("shapeTargets")),
                 cornerScale = o.optDouble("cornerScale", 1.0).toFloat().coerceIn(0.4f, 1.5f),
                 densityScale = o.optDouble("densityScale", 1.0).toFloat().coerceIn(0.85f, 1.2f),
                 blurStrengthDp = o.optDouble("blurStrengthDp", 18.0).toFloat().coerceIn(0f, 32f),
                 blurTintAlpha = o.optDouble("blurTintAlpha", 0.72).toFloat().coerceIn(0.3f, 0.95f),
-                blurSaturation = o.optDouble("blurSaturation", 1.0).toFloat().coerceIn(0f, 1.5f),
+                blurSaturation = o.optDouble("blurSaturation", 1.15).toFloat().coerceIn(0f, 1.5f),
                 blurGrain = o.optDouble("blurGrain", 0.08).toFloat().coerceIn(0f, 0.3f),
                 animationSpeed = o.optDouble("animationSpeed", 1.0).toFloat().coerceIn(0f, 1.5f),
                 reduceMotion = o.optBoolean("reduceMotion", false),

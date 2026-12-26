@@ -12,13 +12,18 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.designsystem.ColorSource
+import com.example.core.designsystem.ExpressiveIntensity
+import com.example.core.designsystem.FontPreset
 import com.example.core.designsystem.GestureAction
 import com.example.core.designsystem.NowPlayingLayout
+import com.example.core.designsystem.PaletteStyle
 import com.example.core.designsystem.SeedPalette
 import com.example.core.designsystem.SeekBarStyle
+import com.example.core.designsystem.ShapeTargets
 import com.example.core.designsystem.ThemeConfig
 import com.example.core.designsystem.ThemeMode
 import com.example.core.designsystem.VisualizerMode
+import org.json.JSONObject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -85,8 +90,17 @@ class SettingsRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val COLOR_SOURCE = stringPreferencesKey("color_source")
+        val PALETTE_STYLE = stringPreferencesKey("palette_style")
         val SEED_PALETTE = stringPreferencesKey("seed_palette")
         val CUSTOM_SEED_ARGB = longPreferencesKey("custom_seed_argb")
+        val CONTRAST_LEVEL = floatPreferencesKey("contrast_level")
+        val FONT_PRESET = stringPreferencesKey("font_preset")
+        val FONT_SCALE = floatPreferencesKey("font_scale")
+        val FONT_WEIGHT_OFFSET = intPreferencesKey("font_weight_offset")
+        val FONT_WIDTH = floatPreferencesKey("font_width")
+        val FONT_ROUNDNESS = floatPreferencesKey("font_roundness")
+        val MOTION_INTENSITY = stringPreferencesKey("motion_intensity")
+        val SHAPE_TARGETS_JSON = stringPreferencesKey("shape_targets_json")
         val CORNER_SCALE = floatPreferencesKey("corner_scale")
         val DENSITY_SCALE = floatPreferencesKey("density_scale")
         val BLUR_STRENGTH = floatPreferencesKey("blur_strength")
@@ -160,32 +174,47 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
-    private fun readThemeConfig(prefs: Preferences): ThemeConfig = ThemeConfig(
-        themeMode = ThemeMode.entries.firstOrNull { it.id == prefs[Keys.THEME_MODE] } ?: ThemeMode.DARK,
-        useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: true,
-        colorSource = ColorSource.entries.firstOrNull { it.id == prefs[Keys.COLOR_SOURCE] } ?: ColorSource.SYSTEM,
-        seedPalette = SeedPalette.fromId(prefs[Keys.SEED_PALETTE] ?: SeedPalette.TERRACOTTA.id),
-        customSeedArgb = prefs[Keys.CUSTOM_SEED_ARGB] ?: 0xFFFF9B66,
-        cornerScale = prefs[Keys.CORNER_SCALE] ?: 1.0f,
-        densityScale = prefs[Keys.DENSITY_SCALE] ?: 1.0f,
-        blurStrengthDp = prefs[Keys.BLUR_STRENGTH] ?: 18f,
-        blurTintAlpha = prefs[Keys.BLUR_TINT] ?: 0.72f,
-        blurSaturation = prefs[Keys.BLUR_SAT] ?: 1.0f,
-        blurGrain = prefs[Keys.BLUR_GRAIN] ?: 0.08f,
-        animationSpeed = prefs[Keys.ANIMATION_SPEED] ?: 1.0f,
-        reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
-        hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
-        nowPlayingLayout = NowPlayingLayout.entries.firstOrNull { it.id == prefs[Keys.NP_LAYOUT] } ?: NowPlayingLayout.CLASSIC,
-        seekBarStyle = SeekBarStyle.entries.firstOrNull { it.id == prefs[Keys.SEEK_STYLE] } ?: SeekBarStyle.WAVY,
-        visualizerMode = VisualizerMode.entries.firstOrNull { it.id == prefs[Keys.VISUALIZER_MODE] } ?: VisualizerMode.BARS,
-        visualizerSensitivity = prefs[Keys.VISUALIZER_SENS] ?: 1.0f,
-        hiddenNpElements = prefs[Keys.HIDDEN_NP_ELEMENTS] ?: emptySet(),
-        gestureSwipeArt = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_SWIPE_ART] } ?: GestureAction.NEXT_PREV,
-        gestureSwipeDown = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_SWIPE_DOWN] } ?: GestureAction.COLLAPSE,
-        gestureSwipeUp = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_SWIPE_UP] } ?: GestureAction.OPEN_QUEUE,
-        gestureDoubleTapSides = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_DOUBLE_TAP] } ?: GestureAction.SEEK_10,
-        gestureLongPressArt = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_LONG_PRESS] } ?: GestureAction.QUICK_INFO
-    )
+    private fun readThemeConfig(prefs: Preferences): ThemeConfig {
+        val rawShapes = prefs[Keys.SHAPE_TARGETS_JSON]
+        val parsedShapes = if (!rawShapes.isNullOrBlank()) {
+            runCatching { ShapeTargets.fromJsonObject(JSONObject(rawShapes)) }.getOrDefault(ShapeTargets())
+        } else ShapeTargets()
+        return ThemeConfig(
+            themeMode = ThemeMode.entries.firstOrNull { it.id == prefs[Keys.THEME_MODE] } ?: ThemeMode.DARK,
+            useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
+            colorSource = ColorSource.entries.firstOrNull { it.id == prefs[Keys.COLOR_SOURCE] } ?: ColorSource.PALETTE,
+            paletteStyle = PaletteStyle.fromId(prefs[Keys.PALETTE_STYLE] ?: PaletteStyle.EXPRESSIVE.id),
+            seedPalette = SeedPalette.fromId(prefs[Keys.SEED_PALETTE] ?: SeedPalette.PLASMA_VIOLET.id),
+            customSeedArgb = prefs[Keys.CUSTOM_SEED_ARGB] ?: 0xFFFF5A36,
+            contrastLevel = prefs[Keys.CONTRAST_LEVEL] ?: 0.45f,
+            fontPreset = FontPreset.fromId(prefs[Keys.FONT_PRESET] ?: FontPreset.GOOGLE_SANS_FLEX.id),
+            fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f,
+            fontWeightOffset = prefs[Keys.FONT_WEIGHT_OFFSET] ?: 0,
+            fontWidth = prefs[Keys.FONT_WIDTH] ?: 100f,
+            fontRoundness = prefs[Keys.FONT_ROUNDNESS] ?: 40f,
+            intensity = ExpressiveIntensity.fromId(prefs[Keys.MOTION_INTENSITY] ?: ExpressiveIntensity.EXPRESSIVE.id),
+            shapeTargets = parsedShapes,
+            cornerScale = prefs[Keys.CORNER_SCALE] ?: 1.0f,
+            densityScale = prefs[Keys.DENSITY_SCALE] ?: 1.0f,
+            blurStrengthDp = prefs[Keys.BLUR_STRENGTH] ?: 18f,
+            blurTintAlpha = prefs[Keys.BLUR_TINT] ?: 0.72f,
+            blurSaturation = prefs[Keys.BLUR_SAT] ?: 1.15f,
+            blurGrain = prefs[Keys.BLUR_GRAIN] ?: 0.08f,
+            animationSpeed = prefs[Keys.ANIMATION_SPEED] ?: 1.0f,
+            reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+            hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+            nowPlayingLayout = NowPlayingLayout.entries.firstOrNull { it.id == prefs[Keys.NP_LAYOUT] } ?: NowPlayingLayout.CLASSIC,
+            seekBarStyle = SeekBarStyle.entries.firstOrNull { it.id == prefs[Keys.SEEK_STYLE] } ?: SeekBarStyle.WAVY,
+            visualizerMode = VisualizerMode.entries.firstOrNull { it.id == prefs[Keys.VISUALIZER_MODE] } ?: VisualizerMode.BARS,
+            visualizerSensitivity = prefs[Keys.VISUALIZER_SENS] ?: 1.0f,
+            hiddenNpElements = prefs[Keys.HIDDEN_NP_ELEMENTS] ?: emptySet(),
+            gestureSwipeArt = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_SWIPE_ART] } ?: GestureAction.NEXT_PREV,
+            gestureSwipeDown = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_SWIPE_DOWN] } ?: GestureAction.COLLAPSE,
+            gestureSwipeUp = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_SWIPE_UP] } ?: GestureAction.OPEN_QUEUE,
+            gestureDoubleTapSides = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_DOUBLE_TAP] } ?: GestureAction.SEEK_10,
+            gestureLongPressArt = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_LONG_PRESS] } ?: GestureAction.QUICK_INFO
+        )
+    }
 
     private fun readScanSettings(prefs: Preferences): ScanSettings = ScanSettings(
         includedFolders = prefs[Keys.INCLUDED_FOLDERS] ?: emptySet(),
@@ -249,8 +278,17 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.THEME_MODE] = updated.themeMode.id
             prefs[Keys.USE_DYNAMIC_COLOR] = updated.useDynamicColor
             prefs[Keys.COLOR_SOURCE] = updated.colorSource.id
+            prefs[Keys.PALETTE_STYLE] = updated.paletteStyle.id
             prefs[Keys.SEED_PALETTE] = updated.seedPalette.id
             prefs[Keys.CUSTOM_SEED_ARGB] = updated.customSeedArgb
+            prefs[Keys.CONTRAST_LEVEL] = updated.contrastLevel
+            prefs[Keys.FONT_PRESET] = updated.fontPreset.id
+            prefs[Keys.FONT_SCALE] = updated.fontScale
+            prefs[Keys.FONT_WEIGHT_OFFSET] = updated.fontWeightOffset
+            prefs[Keys.FONT_WIDTH] = updated.fontWidth
+            prefs[Keys.FONT_ROUNDNESS] = updated.fontRoundness
+            prefs[Keys.MOTION_INTENSITY] = updated.intensity.id
+            prefs[Keys.SHAPE_TARGETS_JSON] = updated.shapeTargets.toJsonObject().toString()
             prefs[Keys.CORNER_SCALE] = updated.cornerScale
             prefs[Keys.DENSITY_SCALE] = updated.densityScale
             prefs[Keys.BLUR_STRENGTH] = updated.blurStrengthDp
@@ -276,8 +314,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun resetAppearance() {
         context.sonoraDataStore.edit { prefs ->
             listOf(
-                Keys.THEME_MODE, Keys.USE_DYNAMIC_COLOR, Keys.COLOR_SOURCE, Keys.SEED_PALETTE,
-                Keys.CUSTOM_SEED_ARGB, Keys.CORNER_SCALE, Keys.DENSITY_SCALE, Keys.BLUR_STRENGTH,
+                Keys.THEME_MODE, Keys.USE_DYNAMIC_COLOR, Keys.COLOR_SOURCE, Keys.PALETTE_STYLE,
+                Keys.SEED_PALETTE, Keys.CUSTOM_SEED_ARGB, Keys.CONTRAST_LEVEL,
+                Keys.FONT_PRESET, Keys.FONT_SCALE, Keys.FONT_WEIGHT_OFFSET,
+                Keys.FONT_WIDTH, Keys.FONT_ROUNDNESS, Keys.MOTION_INTENSITY,
+                Keys.SHAPE_TARGETS_JSON, Keys.CORNER_SCALE, Keys.DENSITY_SCALE, Keys.BLUR_STRENGTH,
                 Keys.BLUR_TINT, Keys.BLUR_SAT, Keys.BLUR_GRAIN, Keys.ANIMATION_SPEED,
                 Keys.REDUCE_MOTION, Keys.HAPTICS_ENABLED, Keys.NP_LAYOUT, Keys.SEEK_STYLE,
                 Keys.VISUALIZER_MODE, Keys.VISUALIZER_SENS, Keys.HIDDEN_NP_ELEMENTS,

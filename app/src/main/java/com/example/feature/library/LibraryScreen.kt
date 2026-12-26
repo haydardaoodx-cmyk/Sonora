@@ -95,6 +95,12 @@ import com.example.core.library.data.db.PlaylistSummary
 import com.example.core.library.data.db.TagEntity
 import com.example.core.library.data.db.TrackEntity
 import com.example.core.library.playlists.PlaylistFileFormat
+import androidx.compose.foundation.layout.WindowInsets
+import com.example.core.designsystem.ExpressiveScreenHeader
+import com.example.core.designsystem.ExpressiveStaggerItem
+import com.example.core.designsystem.ExpressiveTonalChip
+import com.example.core.designsystem.SonoraShapes
+import com.example.core.designsystem.SonoraTheme
 import com.example.core.ui.FormatUtils
 import com.example.core.ui.SonoraArtwork
 import com.example.core.ui.TrackInfoSheet
@@ -208,13 +214,23 @@ fun LibraryScreen(
 
     val songsListState = rememberLazyListState()
 
+    val tokens = SonoraTheme.tokens
+    val shapesCfg = tokens.themeConfig.shapeTargets
+    val artistShape = remember(shapesCfg.artistImage, tokens.themeConfig.cornerScale) {
+        SonoraShapes.shapeFor(shapesCfg.artistImage, tokens.themeConfig.cornerScale)
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             if (selectedTab == LibraryTab.PLAYLISTS) {
                 FloatingActionButton(
                     onClick = { showNewPlaylistDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = SonoraShapes.shapeFor(shapesCfg.playButton, tokens.themeConfig.cornerScale),
                     modifier = Modifier.padding(bottom = 8.dp).testTag("library_new_playlist_fab")
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.lib_new_playlist))
@@ -268,74 +284,73 @@ fun LibraryScreen(
                     }
                 }
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.lib_title),
-                        style = MaterialTheme.typography.headlineLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = { showTabEditor = true }, modifier = Modifier.testTag("library_tabs_config")) {
-                        Icon(Icons.Rounded.Tune, contentDescription = "Customize tabs")
-                    }
-                    IconButton(
-                        onClick = {
-                            val next = when (viewMode) {
-                                "list" -> "grid"
-                                "grid" -> "compact"
-                                else -> "list"
+                ExpressiveScreenHeader(
+                    title = stringResource(R.string.lib_title),
+                    subtitle = "${tracks.size} tracks · ${albums.size} albums",
+                    modifier = Modifier.padding(start = 16.dp, end = 4.dp),
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { showTabEditor = true }, modifier = Modifier.testTag("library_tabs_config")) {
+                                Icon(Icons.Rounded.Tune, contentDescription = "Customize tabs")
                             }
-                            onViewModeChange(next)
-                        },
-                        modifier = Modifier.testTag("library_view_toggle")
-                    ) {
-                        Icon(
-                            imageVector = when (viewMode) {
-                                "grid" -> Icons.Rounded.GridView
-                                "compact" -> Icons.Rounded.ViewHeadline
-                                else -> Icons.AutoMirrored.Rounded.ViewList
-                            },
-                            contentDescription = viewMode
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("library_sort_button")) {
-                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort")
-                        }
-                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                            listOf(
-                                "title" to R.string.lib_sort_title,
-                                "artist" to R.string.lib_sort_artist,
-                                "album" to R.string.lib_sort_album,
-                                "year" to R.string.lib_sort_year,
-                                "added" to R.string.lib_sort_added,
-                                "duration" to R.string.lib_sort_duration
-                            ).forEach { (key, labelRes) ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(labelRes) + if (activeTabSort == key) "  •" else "") },
-                                    onClick = {
-                                        viewModel.setSortForTab(selectedTab.name, key)
-                                        onSortFieldChange(key)
-                                        showSortMenu = false
+                            IconButton(
+                                onClick = {
+                                    val next = when (viewMode) {
+                                        "list" -> "grid"
+                                        "grid" -> "compact"
+                                        else -> "list"
                                     }
+                                    onViewModeChange(next)
+                                },
+                                modifier = Modifier.testTag("library_view_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = when (viewMode) {
+                                        "grid" -> Icons.Rounded.GridView
+                                        "compact" -> Icons.Rounded.ViewHeadline
+                                        else -> Icons.AutoMirrored.Rounded.ViewList
+                                    },
+                                    contentDescription = viewMode
                                 )
                             }
+                            Box {
+                                IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("library_sort_button")) {
+                                    Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort")
+                                }
+                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    listOf(
+                                        "title" to R.string.lib_sort_title,
+                                        "artist" to R.string.lib_sort_artist,
+                                        "album" to R.string.lib_sort_album,
+                                        "year" to R.string.lib_sort_year,
+                                        "added" to R.string.lib_sort_added,
+                                        "duration" to R.string.lib_sort_duration
+                                    ).forEach { (key, labelRes) ->
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(labelRes) + if (activeTabSort == key) "  •" else "") },
+                                            onClick = {
+                                                viewModel.setSortForTab(selectedTab.name, key)
+                                                onSortFieldChange(key)
+                                                showSortMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
-                }
+                )
             }
 
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(orderedTabs, key = { it.name }) { tab ->
-                    FilterChip(
+                    ExpressiveTonalChip(
+                        label = stringResource(tab.labelRes),
                         selected = tab == selectedTab,
                         onClick = { selectedTab = tab },
-                        label = { Text(stringResource(tab.labelRes), maxLines = 1) },
                         modifier = Modifier.testTag("lib_tab_${tab.name.lowercase()}")
                     )
                 }
@@ -421,20 +436,22 @@ fun LibraryScreen(
                             LazyColumn(state = songsListState, contentPadding = PaddingValues(top = 4.dp, bottom = 148.dp, end = 20.dp)) {
                                 itemsIndexed(sortedTracks, key = { _, track -> track.id }) { idx, track ->
                                     val isSelected = track.id in selectedTrackIds
-                                    Box(Modifier.background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent)) {
-                                        TrackListItem(
-                                            track = track,
-                                            compact = viewMode == "compact",
-                                            isCurrent = track.id == currentTrackId,
-                                            onPlayClick = {
-                                                if (selectedTrackIds.isNotEmpty()) {
-                                                    selectedTrackIds = if (isSelected) selectedTrackIds - track.id else selectedTrackIds + track.id
-                                                } else onPlayFromList(sortedTracks, idx)
-                                            },
-                                            onPlayNext = { onPlayNext(track) },
-                                            onAddToQueue = { onAddToQueue(track) },
-                                            onShowInfo = { inspectedTrack = track }
-                                        )
+                                    ExpressiveStaggerItem(index = idx) {
+                                        Box(Modifier.background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent)) {
+                                            TrackListItem(
+                                                track = track,
+                                                compact = viewMode == "compact",
+                                                isCurrent = track.id == currentTrackId,
+                                                onPlayClick = {
+                                                    if (selectedTrackIds.isNotEmpty()) {
+                                                        selectedTrackIds = if (isSelected) selectedTrackIds - track.id else selectedTrackIds + track.id
+                                                    } else onPlayFromList(sortedTracks, idx)
+                                                },
+                                                onPlayNext = { onPlayNext(track) },
+                                                onAddToQueue = { onAddToQueue(track) },
+                                                onShowInfo = { inspectedTrack = track }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -460,13 +477,19 @@ fun LibraryScreen(
                                 modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { selectedAlbum = item }
                             ) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    val albumArtShapeId = remember(shapesCfg.albumArt, shapesCfg.randomPerSong, rep?.id) {
+                                        SonoraShapes.resolveForTrack(shapesCfg.albumArt, shapesCfg.randomPerSong, rep?.id ?: 0L)
+                                    }
+                                    val albumArtShape = remember(albumArtShapeId, tokens.themeConfig.cornerScale) {
+                                        SonoraShapes.shapeFor(albumArtShapeId, tokens.themeConfig.cornerScale)
+                                    }
                                     SonoraArtwork(
                                         contentUri = rep?.contentUri,
                                         filePath = rep?.filePath,
                                         albumId = rep?.albumId,
                                         contentDescription = item.album,
-                                        modifier = Modifier.size(48.dp),
-                                        shape = MaterialTheme.shapes.small,
+                                        modifier = Modifier.size(50.dp),
+                                        shape = albumArtShape,
                                         iconSize = 22.dp,
                                         maxDecodePx = 192
                                     )
@@ -485,7 +508,7 @@ fun LibraryScreen(
                     if (artists.isEmpty()) EmptyLibraryNotice(stringResource(R.string.lib_empty_group, stringResource(R.string.lib_tab_artists)))
                     else LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(artists, key = { it.name }) { item ->
-                            GroupRowCard(Icons.Rounded.Person, item.name, "${item.albumCount} albums", item.trackCount) { selectedArtist = item }
+                            GroupRowCard(Icons.Rounded.Person, item.name, "${item.albumCount} albums", item.trackCount, artistShape) { selectedArtist = item }
                         }
                     }
                 }
@@ -494,7 +517,7 @@ fun LibraryScreen(
                     if (albumArtists.isEmpty()) EmptyLibraryNotice(stringResource(R.string.lib_empty_group, stringResource(R.string.lib_tab_album_artists)))
                     else LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(albumArtists, key = { it.name }) { item ->
-                            GroupRowCard(Icons.Rounded.Person, item.name, "${item.albumCount} albums", item.trackCount) { selectedArtist = item }
+                            GroupRowCard(Icons.Rounded.Person, item.name, "${item.albumCount} albums", item.trackCount, artistShape) { selectedArtist = item }
                         }
                     }
                 }
@@ -777,18 +800,19 @@ private fun GroupRowCard(
     title: String,
     subtitle: String,
     count: Int,
+    badgeShape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.small,
     onClick: (() -> Unit)? = null
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).let { m ->
             if (onClick != null) m.clickable(onClick = onClick) else m
         }
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Box(Modifier.size(44.dp).clip(badgeShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

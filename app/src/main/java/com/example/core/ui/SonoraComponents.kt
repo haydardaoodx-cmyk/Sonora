@@ -61,8 +61,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.R
 import com.example.core.designsystem.SonoraMonoFont
+import com.example.core.designsystem.SonoraShapes
+import com.example.core.designsystem.SonoraTheme
 import com.example.core.library.data.db.TrackEntity
 import java.text.DateFormat
 import java.util.Date
@@ -195,27 +201,31 @@ fun QualityBadge(
     modifier: Modifier = Modifier,
     highlight: Boolean = false
 ) {
+    val tokens = SonoraTheme.tokens
+    val badgeShape = remember(tokens.themeConfig.shapeTargets.badges, tokens.themeConfig.cornerScale) {
+        SonoraShapes.shapeFor(tokens.themeConfig.shapeTargets.badges, tokens.themeConfig.cornerScale)
+    }
     val container = if (highlight) {
-        MaterialTheme.colorScheme.primaryContainer
+        MaterialTheme.colorScheme.tertiaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
+        MaterialTheme.colorScheme.secondaryContainer
     }
     val content = if (highlight) {
-        MaterialTheme.colorScheme.onPrimaryContainer
+        MaterialTheme.colorScheme.onTertiaryContainer
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.onSecondaryContainer
     }
     Surface(
         modifier = modifier,
         color = container,
-        shape = RoundedCornerShape(6.dp)
+        shape = badgeShape
     ) {
         Text(
             text = label.uppercase(Locale.US),
             style = MaterialTheme.typography.labelSmall,
             color = content,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
         )
     }
 }
@@ -224,28 +234,33 @@ fun QualityBadge(
 fun StatTile(
     value: String,
     label: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
+    val tokens = SonoraTheme.tokens
+    val cardShape = remember(tokens.themeConfig.shapeTargets.cards, tokens.themeConfig.cornerScale) {
+        SonoraShapes.shapeFor(tokens.themeConfig.shapeTargets.cards, tokens.themeConfig.cornerScale)
+    }
     Surface(
         modifier = modifier,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
-        tonalElevation = 1.dp
+        color = containerColor,
+        shape = cardShape
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = value,
                 style = MaterialTheme.typography.headlineSmallMono(),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = contentColor,
                 maxLines = 1
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = contentColor.copy(alpha = 0.78f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -274,51 +289,81 @@ fun TrackListItem(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val isLossless = track.formatExtension.lowercase() in setOf("flac", "wav", "aiff", "alac", "dsf", "dff", "wv", "ape")
+    val tokens = SonoraTheme.tokens
+    val shapesCfg = tokens.themeConfig.shapeTargets
+    val ext = track.formatExtension.lowercase(Locale.US)
+    val isLossless = ext in setOf("flac", "wav", "aiff", "alac", "dsf", "dff", "wv", "ape")
+    val isHiRes = (track.sampleRateHz ?: 0) >= 88200
+    val showFormatBadge = isLossless || isHiRes
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) tokens.motion.effectivePressScale.coerceAtLeast(0.95f) else 1f,
+        animationSpec = tokens.motion.expressiveSpring(),
+        label = "row_press"
+    )
+    val rowShape = remember(shapesCfg.listRows, tokens.themeConfig.cornerScale) {
+        SonoraShapes.shapeFor(shapesCfg.listRows, tokens.themeConfig.cornerScale)
+    }
+    val artShapeId = remember(shapesCfg.miniPlayerArt, shapesCfg.randomPerSong, track.id) {
+        SonoraShapes.resolveForTrack(shapesCfg.miniPlayerArt, shapesCfg.randomPerSong, track.id)
+    }
+    val artShape = remember(artShapeId, tokens.themeConfig.cornerScale) {
+        SonoraShapes.shapeFor(artShapeId, tokens.themeConfig.cornerScale)
+    }
+
+    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.small)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clip(rowShape)
                 .background(
-                    if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                    else Color.Transparent
+                    if (isCurrent) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerLow
                 )
                 .combinedClickable(
+                    interactionSource = interaction,
+                    indication = androidx.compose.material3.ripple(),
                     onClick = onPlayClick,
                     onLongClick = { menuExpanded = true }
                 )
                 .padding(
-                    horizontal = 16.dp,
-                    vertical = if (compact) 6.dp else 10.dp
+                    start = 10.dp,
+                    end = 4.dp,
+                    top = if (compact) 6.dp else 9.dp,
+                    bottom = if (compact) 6.dp else 9.dp
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (!compact) {
-                Box(modifier = Modifier.size(48.dp)) {
+                Box(modifier = Modifier.size(50.dp)) {
                     SonoraArtwork(
                         contentUri = track.contentUri,
                         filePath = track.filePath,
                         albumId = track.albumId,
                         contentDescription = track.album.ifBlank { track.title },
-                        shape = MaterialTheme.shapes.small,
+                        shape = artShape,
                         iconSize = 22.dp,
                         maxDecodePx = 192,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(50.dp)
                     )
                     if (isCurrent) {
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .clip(MaterialTheme.shapes.small)
-                                .background(Color.Black.copy(alpha = 0.42f)),
+                                .clip(artShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.GraphicEq,
                                 contentDescription = stringResource(R.string.np_now_playing),
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -327,12 +372,12 @@ fun TrackListItem(
                 Spacer(modifier = Modifier.width(12.dp))
             }
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = track.title,
                     style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = if (isCurrent) FontWeight.SemiBold else null,
+                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -346,13 +391,17 @@ fun TrackListItem(
                             track.album.ifBlank { null }
                         ).joinToString(" · ").ifBlank { track.folderName },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (track.formatExtension.isNotBlank()) {
-                        QualityBadge(label = track.formatExtension, highlight = isLossless)
+                    if (showFormatBadge) {
+                        QualityBadge(
+                            label = if (isHiRes) "HI-RES" else ext,
+                            highlight = isHiRes
+                        )
                     }
                 }
             }

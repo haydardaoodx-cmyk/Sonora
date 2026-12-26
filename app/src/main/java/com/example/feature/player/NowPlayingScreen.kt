@@ -99,10 +99,17 @@ import com.example.R
 import com.example.core.audio.playback.PlaybackUiState
 import com.example.core.audio.playback.SonoraRepeatMode
 import com.example.core.audio.playback.SonoraShuffleMode
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
+import com.example.core.designsystem.FavoriteBurstButton
 import com.example.core.designsystem.GestureAction
+import com.example.core.designsystem.MorphingPlayPauseButton
 import com.example.core.designsystem.NowPlayingLayout
 import com.example.core.designsystem.SeekBarStyle
+import com.example.core.designsystem.SkipKickIconButton
 import com.example.core.designsystem.SonoraMonoFont
+import com.example.core.designsystem.SonoraShapeId
+import com.example.core.designsystem.SonoraShapes
 import com.example.core.designsystem.SonoraTheme
 import com.example.core.designsystem.VisualizerMode
 import com.example.core.ui.FormatUtils
@@ -295,12 +302,24 @@ fun NowPlayingScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Hero area adapting to all 6 Now Playing layouts
-                val artShape = when (cfg.nowPlayingLayout) {
-                    NowPlayingLayout.VINYL -> CircleShape
-                    NowPlayingLayout.IMMERSIVE -> RoundedCornerShape(36.dp)
-                    NowPlayingLayout.MINIMAL -> RoundedCornerShape(20.dp)
-                    else -> MaterialTheme.shapes.extraLarge
+                // Hero area adapting to all layouts + expressive shape targets & optional slow spin
+                val shapesCfg = cfg.shapeTargets
+                val resolvedArtShapeId = remember(shapesCfg.albumArt, shapesCfg.randomPerSong, item.trackId, cfg.nowPlayingLayout) {
+                    when (cfg.nowPlayingLayout) {
+                        NowPlayingLayout.VINYL -> SonoraShapeId.CIRCLE
+                        else -> SonoraShapes.resolveForTrack(shapesCfg.albumArt, shapesCfg.randomPerSong, item.trackId)
+                    }
+                }
+                val shouldSpinArt = (cfg.nowPlayingLayout == NowPlayingLayout.VINYL || shapesCfg.rotateWhilePlaying) &&
+                    cfg.nowPlayingLayout != NowPlayingLayout.CASSETTE &&
+                    resolvedArtShapeId != SonoraShapeId.SQUARE
+                val artShape = remember(resolvedArtShapeId, cfg.cornerScale, cfg.nowPlayingLayout) {
+                    when (cfg.nowPlayingLayout) {
+                        NowPlayingLayout.VINYL -> CircleShape
+                        NowPlayingLayout.IMMERSIVE -> RoundedCornerShape(36.dp)
+                        NowPlayingLayout.MINIMAL -> RoundedCornerShape(22.dp)
+                        else -> SonoraShapes.shapeFor(resolvedArtShapeId, cfg.cornerScale)
+                    }
                 }
 
                 Box(
@@ -334,7 +353,7 @@ fun NowPlayingScreen(
                         shape = artShape,
                         shadowElevation = if (playback.isPlaying) 18.dp else 6.dp,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxSize().scale(artScale).rotate(if (cfg.nowPlayingLayout == NowPlayingLayout.VINYL) activeSpin else 0f)
+                        modifier = Modifier.fillMaxSize().scale(artScale).rotate(if (shouldSpinArt) activeSpin * 0.2f else 0f)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             SonoraArtwork(
@@ -422,21 +441,12 @@ fun NowPlayingScreen(
                             }
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            favBurst = true
-                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onToggleFavorite()
-                        },
+                    FavoriteBurstButton(
+                        isFavorite = playback.isCurrentFavorite,
+                        onClick = onToggleFavorite,
+                        iconSize = 28.dp,
                         modifier = Modifier.testTag("np_favorite_button")
-                    ) {
-                        Icon(
-                            if (playback.isCurrentFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Favorite",
-                            tint = if (playback.isCurrentFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(28.dp).scale(favScale)
-                        )
-                    }
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -471,7 +481,10 @@ fun NowPlayingScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Transport Controls
+                // Expressive Transport Controls
+                val sideBtnShape = remember(cfg.shapeTargets.playerButtons, cfg.cornerScale) {
+                    SonoraShapes.shapeFor(cfg.shapeTargets.playerButtons, cfg.cornerScale)
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -484,36 +497,42 @@ fun NowPlayingScreen(
                             tint = if (playback.shuffleMode != SonoraShuffleMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = onPrevious, modifier = Modifier.size(56.dp).testTag("np_prev_button")) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(34.dp))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(78.dp)
-                            .clip(RoundedCornerShape(playCorner))
-                            .background(MaterialTheme.colorScheme.primary)
-                            .clickable {
-                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onTogglePlayPause()
-                            }
-                            .testTag("np_play_pause_button"),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = sideBtnShape
                     ) {
-                        AnimatedContent(
-                            targetState = playback.isPlaying,
-                            transitionSpec = { scaleIn(motion.expressiveSpring()) togetherWith scaleOut(motion.expressiveSpring()) },
-                            label = "np_play_icon"
-                        ) { playing ->
-                            Icon(
-                                if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (playing) "Pause" else "Play",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(38.dp)
-                            )
-                        }
+                        SkipKickIconButton(
+                            isNext = false,
+                            onClick = onPrevious,
+                            size = 56.dp,
+                            iconSize = 32.dp,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.testTag("np_prev_button")
+                        )
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(56.dp).testTag("np_next_button")) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(34.dp))
+                    MorphingPlayPauseButton(
+                        isPlaying = playback.isPlaying,
+                        size = 82.dp,
+                        iconSize = 40.dp,
+                        baseShape = cfg.shapeTargets.playButton,
+                        playingShape = SonoraShapeId.CIRCLE,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier.testTag("np_play_pause_button")
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = sideBtnShape
+                    ) {
+                        SkipKickIconButton(
+                            isNext = true,
+                            onClick = onNext,
+                            size = 56.dp,
+                            iconSize = 32.dp,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.testTag("np_next_button")
+                        )
                     }
                     IconButton(onClick = onCycleRepeat, modifier = Modifier.testTag("np_repeat_button")) {
                         Icon(
@@ -570,6 +589,7 @@ fun NowPlayingScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StyledSeekBar(
     style: SeekBarStyle,
@@ -581,49 +601,46 @@ private fun StyledSeekBar(
     onScrubEnd: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(26.dp)) {
-            val w = size.width
-            val h = size.height
-            val midY = h / 2f
-            val activeX = w * progress.coerceIn(0f, 1f)
-            when (style) {
-                SeekBarStyle.WAVY -> {
-                    val path = Path()
-                    val step = 4f
-                    var x = 0f
-                    while (x <= activeX) {
-                        val amp = if (isPlaying) 5f else 1.5f
-                        val y = midY + sin(x * 0.08f) * amp
-                        if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
-                        x += step
+        if (style == SeekBarStyle.WAVY) {
+            LinearWavyProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                color = accent,
+                trackColor = trackBg,
+                amplitude = { if (isPlaying) 1f else 0f },
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Canvas(modifier = Modifier.fillMaxWidth().height(26.dp)) {
+                val w = size.width
+                val h = size.height
+                val midY = h / 2f
+                val activeX = w * progress.coerceIn(0f, 1f)
+                when (style) {
+                    SeekBarStyle.WAVEFORM -> {
+                        val bars = 40
+                        val barW = (w / bars) * 0.6f
+                        for (i in 0 until bars) {
+                            val bx = i * (w / bars)
+                            val pseudoH = (0.3f + 0.7f * kotlin.math.abs(sin(i * 1.7f))) * h * 0.8f
+                            drawRoundRect(
+                                color = if (bx <= activeX) accent else trackBg,
+                                topLeft = Offset(bx, midY - pseudoH / 2f),
+                                size = Size(barW, pseudoH),
+                                cornerRadius = CornerRadius(3f, 3f)
+                            )
+                        }
                     }
-                    drawLine(trackBg, Offset(activeX, midY), Offset(w, midY), strokeWidth = 5f, cap = StrokeCap.Round)
-                    drawPath(path, accent, style = Stroke(width = 6f, cap = StrokeCap.Round))
-                }
-                SeekBarStyle.WAVEFORM -> {
-                    val bars = 40
-                    val barW = (w / bars) * 0.6f
-                    for (i in 0 until bars) {
-                        val bx = i * (w / bars)
-                        val pseudoH = (0.3f + 0.7f * kotlin.math.abs(sin(i * 1.7f))) * h * 0.8f
-                        drawRoundRect(
-                            color = if (bx <= activeX) accent else trackBg,
-                            topLeft = Offset(bx, midY - pseudoH / 2f),
-                            size = Size(barW, pseudoH),
-                            cornerRadius = CornerRadius(3f, 3f)
-                        )
+                    SeekBarStyle.PILL -> {
+                        drawRoundRect(trackBg, Offset(0f, midY - 7f), Size(w, 14f), CornerRadius(7f, 7f))
+                        drawRoundRect(accent, Offset(0f, midY - 7f), Size(activeX.coerceAtLeast(10f), 14f), CornerRadius(7f, 7f))
+                    }
+                    else -> {
+                        drawLine(trackBg, Offset(0f, midY), Offset(w, midY), strokeWidth = 3f, cap = StrokeCap.Round)
+                        drawLine(accent, Offset(0f, midY), Offset(activeX, midY), strokeWidth = 4f, cap = StrokeCap.Round)
                     }
                 }
-                SeekBarStyle.PILL -> {
-                    drawRoundRect(trackBg, Offset(0f, midY - 7f), Size(w, 14f), CornerRadius(7f, 7f))
-                    drawRoundRect(accent, Offset(0f, midY - 7f), Size(activeX.coerceAtLeast(10f), 14f), CornerRadius(7f, 7f))
-                }
-                SeekBarStyle.THIN -> {
-                    drawLine(trackBg, Offset(0f, midY), Offset(w, midY), strokeWidth = 3f, cap = StrokeCap.Round)
-                    drawLine(accent, Offset(0f, midY), Offset(activeX, midY), strokeWidth = 4f, cap = StrokeCap.Round)
-                }
+                drawCircle(accent, radius = 9f, center = Offset(activeX, midY))
             }
-            drawCircle(accent, radius = 9f, center = Offset(activeX, midY))
         }
         // Interactive accessible Slider overlaid with transparent visual track
         Slider(
