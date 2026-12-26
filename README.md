@@ -6,15 +6,15 @@ Offline-first local music player for Android built with Kotlin, Jetpack Compose,
 
 Two workflows are pre-configured in `.github/workflows/`:
 
-### 1. Android CI (`android-ci.yml`)
+### 1. Android Release CI (`android-ci.yml`)
 - **Triggers:** push to `main` / `master`, pull requests, and manual run (`workflow_dispatch`).
-- **Steps:** runs `:app:testDebugUnitTest` (unit + Robolectric tests) and builds `:app:assembleDebug`.
-- **Keystore:** automatically decodes `debug.keystore.base64` (if present) or generates an ephemeral `debug.keystore` matching `debugConfig` (`androiddebugkey` / `android`).
-- **Artifacts:** `sonora-debug-apk` and `unit-test-reports`.
+- **Steps:** sets up JDK 21 + Android SDK 37, runs `:app:testDebugUnitTest`, and builds `:app:assembleRelease` + `:app:bundleRelease` immediately.
+- **Keystore:** signs with your `RELEASE_*` secrets when configured, or falls back to a clearly warned temporary CI signing key so you always get an installable Release APK right away.
+- **Artifacts:** `sonora-release-apk`, `sonora-release-aab`, and `unit-test-reports`.
 
 ### 2. Android Release (`android-release.yml`)
 - **Triggers:** pushing a version tag matching `v*` (for example `v1.0.0`) or manual run (`workflow_dispatch`).
-- **Steps:** runs tests, builds signed `:app:assembleRelease` APK and `:app:bundleRelease` AAB, uploads artifacts, and creates a GitHub Release when triggered by a `v*` tag.
+- **Steps:** requires real signing secrets, runs tests, builds signed `:app:assembleRelease` APK and `:app:bundleRelease` AAB, uploads artifacts, and creates a GitHub Release when triggered by a `v*` tag.
 - **Required GitHub Repository Secrets** (*Settings → Secrets and variables → Actions*):
   | Secret | Description |
   | --- | --- |
