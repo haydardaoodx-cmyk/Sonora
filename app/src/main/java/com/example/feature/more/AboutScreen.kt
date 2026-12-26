@@ -85,7 +85,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         VinylSonicEmblem(size = 88.dp)
                         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall)
                         Text(stringResource(R.string.tagline), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        QualityBadge("v1.0 · Phase 1", highlight = true)
+                        QualityBadge("v1.0 · Phase 2", highlight = true)
                     }
                 }
 
@@ -118,9 +118,9 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
 
                 itemsIndexed(phases) { idx, desc ->
-                    val isCurrent = idx == 0
+                    val isBuilt = idx <= 1
                     Surface(
-                        color = if (isCurrent) MaterialTheme.colorScheme.surfaceContainer
+                        color = if (isBuilt) MaterialTheme.colorScheme.surfaceContainer
                         else MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
@@ -136,9 +136,9 @@ fun AboutScreen(onBack: () -> Unit) {
                             ) {
                                 Text("Phase ${idx + 1}", style = MaterialTheme.typography.titleSmall)
                                 QualityBadge(
-                                    label = if (isCurrent) stringResource(R.string.about_phase1_status)
+                                    label = if (isBuilt) stringResource(R.string.about_phase1_status)
                                     else stringResource(R.string.about_next_status),
-                                    highlight = isCurrent
+                                    highlight = isBuilt
                                 )
                             }
                             Text(

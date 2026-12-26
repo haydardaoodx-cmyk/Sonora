@@ -1,13 +1,16 @@
 package com.example.feature.library
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,21 +21,27 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Label
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.ViewHeadline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -72,6 +81,7 @@ import com.example.core.library.data.db.PlaylistSummary
 import com.example.core.library.data.db.TagEntity
 import com.example.core.library.data.db.TrackEntity
 import com.example.core.ui.FormatUtils
+import com.example.core.ui.SonoraArtwork
 import com.example.core.ui.TrackInfoSheet
 import com.example.core.ui.TrackListItem
 
@@ -89,6 +99,7 @@ private enum class LibraryTab(val labelRes: Int) {
     TAGS(R.string.lib_tab_tags)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     tracks: List<TrackEntity>,
@@ -102,8 +113,12 @@ fun LibraryScreen(
     playlists: List<PlaylistSummary>,
     moods: List<MoodEntity>,
     tags: List<TagEntity>,
+    currentTrackId: Long?,
     viewMode: String,
     sortField: String,
+    onPlayFromList: (List<TrackEntity>, Int) -> Unit,
+    onPlayNext: (TrackEntity) -> Unit,
+    onAddToQueue: (TrackEntity) -> Unit,
     onViewModeChange: (String) -> Unit,
     onSortFieldChange: (String) -> Unit,
     onCreatePlaylist: (String) -> Unit,
@@ -235,49 +250,112 @@ fun LibraryScreen(
                     } else if (viewMode == "grid") {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 156.dp),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 148.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(sortedTracks, key = { it.id }) { track ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    shape = MaterialTheme.shapes.large,
-                                    modifier = Modifier
-                                        .clip(MaterialTheme.shapes.large)
-                                        .clickable { inspectedTrack = track }
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            itemsIndexed(sortedTracks, key = { _, track -> track.id }) { idx, track ->
+                                val isCurrent = track.id == currentTrackId
+                                var menuOpen by remember { mutableStateOf(false) }
+                                Box {
+                                    Surface(
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = MaterialTheme.shapes.large,
+                                        modifier = Modifier
+                                            .clip(MaterialTheme.shapes.large)
+                                            .combinedClickable(
+                                                onClick = { onPlayFromList(sortedTracks, idx) },
+                                                onLongClick = { menuOpen = true }
+                                            )
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(84.dp)
-                                                .clip(MaterialTheme.shapes.medium)
-                                                .background(MaterialTheme.colorScheme.primaryContainer),
-                                            contentAlignment = Alignment.Center
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Icon(
-                                                Icons.Rounded.Album,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(32.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(1f)
+                                            ) {
+                                                SonoraArtwork(
+                                                    contentUri = track.contentUri,
+                                                    filePath = track.filePath,
+                                                    albumId = track.albumId,
+                                                    contentDescription = track.album.ifBlank { track.title },
+                                                    shape = MaterialTheme.shapes.medium,
+                                                    iconSize = 36.dp,
+                                                    maxDecodePx = 384,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                                if (isCurrent) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .matchParentSize()
+                                                            .clip(MaterialTheme.shapes.medium)
+                                                            .background(Color.Black.copy(alpha = 0.42f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.GraphicEq,
+                                                            contentDescription = stringResource(R.string.np_now_playing),
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(30.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                track.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                track.artist.ifBlank { track.folderName },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        Text(
-                                            track.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuOpen,
+                                        onDismissRequest = { menuOpen = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_play)) },
+                                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                onPlayFromList(sortedTracks, idx)
+                                            }
                                         )
-                                        Text(
-                                            track.artist.ifBlank { track.folderName },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_play_next)) },
+                                            leadingIcon = { Icon(Icons.Rounded.SkipNext, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                onPlayNext(track)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_add_to_queue)) },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                onAddToQueue(track)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_info)) },
+                                            leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                inspectedTrack = track
+                                            }
                                         )
                                     }
                                 }
@@ -285,14 +363,17 @@ fun LibraryScreen(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp)
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 148.dp)
                         ) {
-                            items(sortedTracks, key = { it.id }) { track ->
+                            itemsIndexed(sortedTracks, key = { _, track -> track.id }) { idx, track ->
                                 TrackListItem(
                                     track = track,
                                     compact = viewMode == "compact",
-                                    onClick = { inspectedTrack = track },
-                                    onMoreClick = { inspectedTrack = track }
+                                    isCurrent = track.id == currentTrackId,
+                                    onPlayClick = { onPlayFromList(sortedTracks, idx) },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onAddToQueue = { onAddToQueue(track) },
+                                    onShowInfo = { inspectedTrack = track }
                                 )
                             }
                         }
@@ -300,15 +381,61 @@ fun LibraryScreen(
                 }
 
                 LibraryTab.ALBUMS -> {
+                    val albumRepTracks = remember(tracks) {
+                        tracks.groupBy { it.album }.mapValues { it.value.firstOrNull() }
+                    }
                     if (albums.isEmpty()) EmptyLibraryNotice(stringResource(R.string.lib_empty_group, stringResource(R.string.lib_tab_albums)))
-                    else LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 104.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    else LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(albums, key = { it.album }) { item ->
-                            GroupRowCard(
-                                icon = Icons.Rounded.Album,
-                                title = item.album,
-                                subtitle = "${item.albumArtist.ifBlank { "Various" }} · ${FormatUtils.formatDuration(item.totalDurationMs)}",
-                                count = item.trackCount
-                            )
+                            val rep = albumRepTracks[item.album]
+                            val albumTracks = tracks.filter { it.album == item.album }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable(enabled = albumTracks.isNotEmpty()) {
+                                        onPlayFromList(albumTracks, 0)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    SonoraArtwork(
+                                        contentUri = rep?.contentUri,
+                                        filePath = rep?.filePath,
+                                        albumId = rep?.albumId,
+                                        contentDescription = item.album,
+                                        shape = MaterialTheme.shapes.small,
+                                        iconSize = 22.dp,
+                                        maxDecodePx = 192,
+                                        modifier = Modifier.size(48.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            item.album,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${item.albumArtist.ifBlank { "Various" }} · ${FormatUtils.formatDuration(item.totalDurationMs)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        item.trackCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -331,7 +458,7 @@ fun LibraryScreen(
                     }
                 }
 
-                LibraryTab.GENRES -> SimpleGroupList(genres, Icons.Rounded.Label, stringResource(R.string.lib_tab_genres))
+                LibraryTab.GENRES -> SimpleGroupList(genres, Icons.AutoMirrored.Rounded.Label, stringResource(R.string.lib_tab_genres))
                 LibraryTab.COMPOSERS -> SimpleGroupList(composers, Icons.Rounded.Person, stringResource(R.string.lib_tab_composers))
                 LibraryTab.YEARS -> SimpleGroupList(years, Icons.Rounded.Album, stringResource(R.string.lib_tab_years))
 
@@ -441,7 +568,7 @@ fun LibraryScreen(
                     if (tags.isEmpty()) EmptyLibraryNotice(stringResource(R.string.lib_phase_note_tags))
                     else LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 104.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(tags, key = { it.id }) { tag ->
-                            GroupRowCard(Icons.Rounded.Label, tag.name, tag.groupName, 0)
+                            GroupRowCard(Icons.AutoMirrored.Rounded.Label, tag.name, tag.groupName, 0)
                         }
                     }
                 }

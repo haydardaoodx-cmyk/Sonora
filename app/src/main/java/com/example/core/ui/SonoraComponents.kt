@@ -5,8 +5,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,10 +21,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,6 +41,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,7 +137,6 @@ fun VinylSonicEmblem(
         val cy = h / 2f
         val radius = minOf(w, h) / 2f
 
-        // Warm radial glow
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(accent.copy(alpha = 0.28f), Color.Transparent),
@@ -137,14 +147,12 @@ fun VinylSonicEmblem(
             center = Offset(cx, cy)
         )
 
-        // Outer vinyl disc
         drawCircle(
             color = surfaceTint,
             radius = radius * 0.86f,
             center = Offset(cx, cy)
         )
 
-        // Subtle grooves
         listOf(0.76f, 0.67f, 0.58f).forEach { factor ->
             drawCircle(
                 color = accent.copy(alpha = 0.16f),
@@ -154,7 +162,6 @@ fun VinylSonicEmblem(
             )
         }
 
-        // Core label circle
         drawCircle(
             brush = Brush.linearGradient(
                 colors = listOf(accent, accent.copy(alpha = 0.76f)),
@@ -165,7 +172,6 @@ fun VinylSonicEmblem(
             center = Offset(cx, cy)
         )
 
-        // Acoustic harmonic bars
         val barHeights = listOf(0.24f, 0.44f, 0.34f, 0.20f)
         val barWidth = radius * 0.10f
         val gap = radius * 0.06f
@@ -255,97 +261,161 @@ private fun androidx.compose.material3.Typography.headlineSmallMono() =
         fontFeatureSettings = "tnum"
     )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackListItem(
     track: TrackEntity,
     compact: Boolean = false,
-    onClick: () -> Unit,
-    onMoreClick: () -> Unit,
+    isCurrent: Boolean = false,
+    onPlayClick: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onShowInfo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
     val isLossless = track.formatExtension.lowercase() in setOf("flac", "wav", "aiff", "alac", "dsf", "dff", "wv", "ape")
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick)
-            .padding(
-                horizontal = 16.dp,
-                vertical = if (compact) 6.dp else 10.dp
-            ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (!compact) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                MaterialTheme.colorScheme.primaryContainer
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Album,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-        }
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = listOfNotNull(
-                        track.artist.ifBlank { null },
-                        track.album.ifBlank { null }
-                    ).joinToString(" · ").ifBlank { track.folderName },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+    Box(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .background(
+                    if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                    else Color.Transparent
                 )
-                if (track.formatExtension.isNotBlank()) {
-                    QualityBadge(label = track.formatExtension, highlight = isLossless)
+                .combinedClickable(
+                    onClick = onPlayClick,
+                    onLongClick = { menuExpanded = true }
+                )
+                .padding(
+                    horizontal = 16.dp,
+                    vertical = if (compact) 6.dp else 10.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!compact) {
+                Box(modifier = Modifier.size(48.dp)) {
+                    SonoraArtwork(
+                        contentUri = track.contentUri,
+                        filePath = track.filePath,
+                        albumId = track.albumId,
+                        contentDescription = track.album.ifBlank { track.title },
+                        shape = MaterialTheme.shapes.small,
+                        iconSize = 22.dp,
+                        maxDecodePx = 192,
+                        modifier = Modifier.size(48.dp)
+                    )
+                    if (isCurrent) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(MaterialTheme.shapes.small)
+                                .background(Color.Black.copy(alpha = 0.42f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = stringResource(R.string.np_now_playing),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else null,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = listOfNotNull(
+                            track.artist.ifBlank { null },
+                            track.album.ifBlank { null }
+                        ).joinToString(" · ").ifBlank { track.folderName },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (track.formatExtension.isNotBlank()) {
+                        QualityBadge(label = track.formatExtension, highlight = isLossless)
+                    }
                 }
             }
-        }
 
-        Text(
-            text = FormatUtils.formatDuration(track.durationMs),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp)
-        )
-
-        IconButton(
-            onClick = onMoreClick,
-            modifier = Modifier.testTag("track_more_${track.id}")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = stringResource(R.string.track_info_title),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+            Text(
+                text = FormatUtils.formatDuration(track.durationMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp)
             )
+
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("track_more_${track.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.menu_info),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                // Consistent action order per spec: Play, Play next, Add to queue, Info
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_play)) },
+                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onPlayClick()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_play_next)) },
+                        leadingIcon = { Icon(Icons.Rounded.SkipNext, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onPlayNext()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_add_to_queue)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToQueue()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_info)) },
+                        leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onShowInfo()
+                        }
+                    )
+                }
+            }
         }
     }
 }

@@ -92,7 +92,7 @@ class SettingsRepository(private val context: Context) {
             advancedMode = prefs[Keys.ADVANCED_MODE] ?: false,
             themeConfig = ThemeConfig(
                 themeMode = themeMode,
-                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
+                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: true,
                 seedPalette = SeedPalette.fromId(prefs[Keys.SEED_PALETTE] ?: SeedPalette.TERRACOTTA.id),
                 cornerScale = prefs[Keys.CORNER_SCALE] ?: 1.0f,
                 blurStrengthDp = prefs[Keys.BLUR_STRENGTH] ?: 18f,
@@ -132,7 +132,7 @@ class SettingsRepository(private val context: Context) {
         context.sonoraDataStore.edit { prefs ->
             val current = ThemeConfig(
                 themeMode = ThemeMode.entries.firstOrNull { it.id == prefs[Keys.THEME_MODE] } ?: ThemeMode.DARK,
-                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
+                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: true,
                 seedPalette = SeedPalette.fromId(prefs[Keys.SEED_PALETTE] ?: SeedPalette.TERRACOTTA.id),
                 cornerScale = prefs[Keys.CORNER_SCALE] ?: 1.0f,
                 blurStrengthDp = prefs[Keys.BLUR_STRENGTH] ?: 18f,

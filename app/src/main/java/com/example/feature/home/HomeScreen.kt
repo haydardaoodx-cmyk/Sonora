@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Assessment
@@ -70,6 +70,10 @@ fun HomeScreen(
     counts: LibraryCounts,
     scanStatus: ScanStatus,
     recentlyAdded: List<TrackEntity>,
+    currentTrackId: Long?,
+    onPlayFromList: (List<TrackEntity>, Int) -> Unit,
+    onPlayNext: (TrackEntity) -> Unit,
+    onAddToQueue: (TrackEntity) -> Unit,
     onTriggerScan: () -> Unit,
     onAddIncludedFolder: (String) -> Unit,
     onOpenThemeStudio: () -> Unit,
@@ -115,7 +119,7 @@ fun HomeScreen(
                 start = sp.screenHorizontal,
                 end = sp.screenHorizontal,
                 top = sp.md,
-                bottom = 104.dp
+                bottom = 148.dp
             ),
             verticalArrangement = Arrangement.spacedBy(sp.md)
         ) {
@@ -378,11 +382,15 @@ fun HomeScreen(
                     }
                 }
             } else {
-                items(recentlyAdded.take(10), key = { it.id }) { track ->
+                val recentSlice = recentlyAdded.take(10)
+                itemsIndexed(recentSlice, key = { _, track -> track.id }) { idx, track ->
                     TrackListItem(
                         track = track,
-                        onClick = { inspectedTrack = track },
-                        onMoreClick = { inspectedTrack = track }
+                        isCurrent = track.id == currentTrackId,
+                        onPlayClick = { onPlayFromList(recentSlice, idx) },
+                        onPlayNext = { onPlayNext(track) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onShowInfo = { inspectedTrack = track }
                     )
                 }
             }

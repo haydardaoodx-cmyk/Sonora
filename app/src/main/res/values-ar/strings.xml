@@ -42,7 +42,7 @@
     <string name="home_scan_report">تقرير الفحص</string>
     <string name="home_recently_added">أضيف حديثاً</string>
     <string name="home_quick_tools">أدوات الاستوديو</string>
-    <string name="home_phase_badge">أساس المرحلة الأولى</string>
+    <string name="home_phase_badge">المرحلة الثانية · التشغيل</string>
     <string name="home_perm_banner_title">اربط مكتبتك المحلية</string>
     <string name="home_perm_banner_body">امنح إذن الصوت لفحص المقاطع والألبومات والمجلدات والملفات غير المضغوطة مباشرةً من جهازك.</string>
     <string name="home_empty_title">جاهز لمكتبتك الصوتية</string>
@@ -179,8 +179,45 @@
 
     <!-- About -->
     <string name="about_title">حول سونورا</string>
-    <string name="about_privacy_pledge">بلا إعلانات. بلا حسابات. بلا تتبع. لا يستخدم التطبيق الإنترنت في المرحلة الأولى.</string>
+    <string name="about_privacy_pledge">بلا إعلانات. بلا حسابات. بلا تتبع. لا يستخدم التطبيق الإنترنت في المرحلتين 1 و2.</string>
     <string name="about_roadmap">خارطة التنفيذ</string>
-    <string name="about_phase1_status">الحالية · مبنية ومختبرة</string>
+    <string name="about_phase1_status">مبنية ومختبرة</string>
     <string name="about_next_status">مرحلة قادمة</string>
+
+    <!-- Phase 2 Playback, Queue & Sleep Timer -->
+    <string name="menu_play">تشغيل</string>
+    <string name="menu_play_next">تشغيل التالي</string>
+    <string name="menu_add_to_queue">إضافة إلى القائمة</string>
+    <string name="menu_info">معلومات</string>
+    <string name="np_now_playing">قيد التشغيل</string>
+    <string name="np_play">تشغيل</string>
+    <string name="np_pause">إيقاف مؤقت</string>
+    <string name="np_next">المقطع التالي</string>
+    <string name="np_previous">المقطع السابق</string>
+    <string name="np_shuffle">عشوائي</string>
+    <string name="np_shuffle_off">إيقاف العشوائي</string>
+    <string name="np_shuffle_random">ترتيب عشوائي</string>
+    <string name="np_shuffle_smart">عشوائي ذكي</string>
+    <string name="np_repeat">تكرار</string>
+    <string name="np_repeat_off">إيقاف التكرار</string>
+    <string name="np_repeat_all">تكرار الكل</string>
+    <string name="np_repeat_one">تكرار المقطع</string>
+    <string name="np_favorite">مفضلة</string>
+    <string name="np_unfavorite">إزالة من المفضلة</string>
+    <string name="np_collapse">تصغير المشغل</string>
+    <string name="np_queue">القائمة القادمة</string>
+    <string name="np_queue_empty">قائمة التشغيل فارغة</string>
+    <string name="np_queue_undo">تراجع</string>
+    <string name="np_queue_removed">تمت الإزالة من القائمة</string>
+    <string name="np_queue_move_up">نقل لأعلى</string>
+    <string name="np_queue_move_down">نقل لأسفل</string>
+    <string name="np_queue_remove">إزالة</string>
+    <string name="np_sleep_timer">مؤقت النوم</string>
+    <string name="np_sleep_finish_track">إكمال المقطع الحالي</string>
+    <string name="np_sleep_finish_track_desc">ينتظر نهاية الأغنية قبل الإيقاف.</string>
+    <string name="np_sleep_extend">+5 د</string>
+    <string name="np_sleep_cancel">إلغاء المؤقت</string>
+    <string name="np_sleep_waiting">سيتوقف بعد هذا المقطع</string>
+    <string name="np_sleep_minutes_fmt">%1$d د</string>
+    <string name="np_buffering">جاري التحميل…</string>
 </resources>

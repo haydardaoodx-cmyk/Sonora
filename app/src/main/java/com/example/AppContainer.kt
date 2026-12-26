@@ -27,4 +27,7 @@ class AppContainer(context: Context) {
     val audioCapabilitiesDetector: AudioCapabilitiesDetector by lazy {
         AudioCapabilitiesDetector(appContext)
     }
+    val playerController: com.example.core.audio.playback.SonoraPlayerController by lazy {
+        com.example.core.audio.playback.SonoraPlayerController(appContext, database)
+    }
 }

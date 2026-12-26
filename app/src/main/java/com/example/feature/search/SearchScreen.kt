@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -44,6 +44,10 @@ import com.example.ui.SearchUiState
 @Composable
 fun SearchScreen(
     searchState: SearchUiState,
+    currentTrackId: Long?,
+    onPlayFromList: (List<TrackEntity>, Int) -> Unit,
+    onPlayNext: (TrackEntity) -> Unit,
+    onAddToQueue: (TrackEntity) -> Unit,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -195,12 +199,15 @@ fun SearchScreen(
                     }
                 }
             } else {
-                LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp)) {
-                    items(searchState.results, key = { it.id }) { track ->
+                LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 148.dp)) {
+                    itemsIndexed(searchState.results, key = { _, track -> track.id }) { idx, track ->
                         TrackListItem(
                             track = track,
-                            onClick = { inspectedTrack = track },
-                            onMoreClick = { inspectedTrack = track }
+                            isCurrent = track.id == currentTrackId,
+                            onPlayClick = { onPlayFromList(searchState.results, idx) },
+                            onPlayNext = { onPlayNext(track) },
+                            onAddToQueue = { onAddToQueue(track) },
+                            onShowInfo = { inspectedTrack = track }
                         )
                     }
                 }

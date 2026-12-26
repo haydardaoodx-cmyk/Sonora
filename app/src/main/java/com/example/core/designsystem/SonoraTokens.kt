@@ -132,7 +132,7 @@ enum class SeedPalette(
 @Immutable
 data class ThemeConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val useDynamicColor: Boolean = false,
+    val useDynamicColor: Boolean = true,
     val seedPalette: SeedPalette = SeedPalette.TERRACOTTA,
     val cornerScale: Float = 1.0f,
     val blurStrengthDp: Float = 18f,

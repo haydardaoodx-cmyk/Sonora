@@ -1,11 +1,13 @@
 package com.example.ui
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.core.audio.HardwareAudioCapabilities
+import com.example.core.audio.playback.PlaybackUiState
 import com.example.core.designsystem.SeedPalette
 import com.example.core.designsystem.ThemeMode
 import com.example.core.library.data.ScanStatus
@@ -61,6 +63,11 @@ class SonoraViewModel(
         )
 
     val scanStatus: StateFlow<ScanStatus> = libraryRepo.scanStatus
+
+    val playbackState: StateFlow<PlaybackUiState> = container.playerController.state
+
+    private val _albumArtAccent = MutableStateFlow<Color?>(null)
+    val albumArtAccent: StateFlow<Color?> = _albumArtAccent.asStateFlow()
 
     val allTracks: StateFlow<List<TrackEntity>> = libraryRepo.allTracks
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -118,6 +125,80 @@ class SonoraViewModel(
 
     init {
         refreshAudioCapabilities()
+        container.playerController.connect()
+    }
+
+    fun setAlbumArtAccent(color: Color?) {
+        _albumArtAccent.value = color
+    }
+
+    // Playback & queue delegation
+    fun playFromList(tracks: List<TrackEntity>, startIndex: Int) {
+        container.playerController.playFromList(tracks, startIndex)
+    }
+
+    fun playNext(track: TrackEntity) {
+        container.playerController.playNext(track)
+    }
+
+    fun addToQueue(track: TrackEntity) {
+        container.playerController.addToQueue(track)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        container.playerController.moveQueueItem(fromIndex, toIndex)
+    }
+
+    fun removeQueueItem(index: Int) {
+        container.playerController.removeQueueItem(index)
+    }
+
+    fun undoLastQueueChange() {
+        container.playerController.undoLastQueueChange()
+    }
+
+    fun skipToQueueIndex(index: Int) {
+        container.playerController.skipToQueueIndex(index)
+    }
+
+    fun togglePlayPause() {
+        container.playerController.togglePlayPause()
+    }
+
+    fun seekTo(positionMs: Long) {
+        container.playerController.seekTo(positionMs)
+    }
+
+    fun skipNext() {
+        container.playerController.skipNext()
+    }
+
+    fun skipPrevious() {
+        container.playerController.skipPrevious()
+    }
+
+    fun cycleShuffle() {
+        container.playerController.cycleShuffle()
+    }
+
+    fun cycleRepeat() {
+        container.playerController.cycleRepeat()
+    }
+
+    fun toggleCurrentFavorite() {
+        container.playerController.toggleCurrentFavorite()
+    }
+
+    fun startSleepTimer(minutes: Int, finishCurrentTrack: Boolean) {
+        container.playerController.startSleepTimer(minutes, finishCurrentTrack)
+    }
+
+    fun extendSleepTimer() {
+        container.playerController.extendSleepTimer()
+    }
+
+    fun cancelSleepTimer() {
+        container.playerController.cancelSleepTimer()
     }
 
     fun refreshAudioCapabilities() {

@@ -22,9 +22,11 @@ import kotlinx.coroutines.launch
         TrackMoodCrossRef::class,
         NoteEntity::class,
         ScanReportEntity::class,
-        ScanReportItemEntity::class
+        ScanReportItemEntity::class,
+        PlaybackQueueItemEntity::class,
+        PlaybackSnapshotEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class SonoraDatabase : RoomDatabase() {
@@ -33,6 +35,7 @@ abstract class SonoraDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun tagAndMoodDao(): TagAndMoodDao
     abstract fun scanReportDao(): ScanReportDao
+    abstract fun queueDao(): QueueDao
 
     companion object {
         const val DB_NAME = "sonora_library.db"
@@ -53,6 +56,7 @@ abstract class SonoraDatabase : RoomDatabase() {
                 SonoraDatabase::class.java,
                 DB_NAME
             )
+                .addMigrations(SonoraMigrations.MIGRATION_1_2)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
