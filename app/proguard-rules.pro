@@ -1,21 +1,66 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Sonora R8 / ProGuard Keep Rules for Play Release
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers for local crash handler stack traces
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Hilt & Dagger
+-keep class dagger.hilt.** { *; }
+-keep class * extends dagger.hilt.android.internal.managers.ViewComponentManager$FragmentContextWrapper { *; }
+-dontwarn dagger.hilt.**
+-dontwarn javax.inject.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Room entities, DAOs & generated implementations
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao interface * { *; }
+-keep class com.example.core.library.data.db.** { *; }
+-dontwarn androidx.room.paging.**
+
+# Media3 / ExoPlayer / MediaSession
+-keep class androidx.media3.** { *; }
+-keep interface androidx.media3.** { *; }
+-keep class com.example.core.audio.playback.SonoraPlaybackService { *; }
+-keep class com.example.core.audio.dsp.** { *; }
+-dontwarn androidx.media3.exoplayer.dash.**
+-dontwarn androidx.media3.exoplayer.hls.**
+-dontwarn androidx.media3.exoplayer.smoothstreaming.**
+-dontwarn androidx.media3.exoplayer.rtsp.**
+-dontwarn androidx.media3.decoder.**
+
+# Widgets, Receivers, TileService, Workers
+-keep class com.example.core.companion.SonoraWidgetProvider { *; }
+-keep class com.example.core.companion.SonoraTileService { *; }
+-keep class com.example.core.companion.AutomationReceiver { *; }
+-keep class com.example.core.companion.AlarmReceiver { *; }
+-keep class com.example.core.library.scanner.LibraryScanWorker { *; }
+
+# DataStore & Coroutines
+-keep class androidx.datastore.** { *; }
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn kotlinx.coroutines.**
+
+# Coil 3
+-keep class coil3.** { *; }
+-dontwarn coil3.**
+
+# Haze & MaterialKolor & Reorderable
+-keep class dev.chrisbanes.haze.** { *; }
+-dontwarn dev.chrisbanes.haze.**
+-keep class com.materialkolor.** { *; }
+-dontwarn com.materialkolor.**
+-keep class sh.calvin.reorderable.** { *; }
+-dontwarn sh.calvin.reorderable.**
+
+# JSON / Org JSON & Palette
+-dontwarn org.json.**
+-keep class androidx.palette.** { *; }
+-keep class androidx.graphics.shapes.** { *; }
+
+# Preserve enum values used by DataStore persistence
+-keepclassmembers enum com.example.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}

@@ -5,9 +5,10 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import com.example.AppContainer
 import com.example.core.audio.dsp.DspConfig
 import com.example.core.audio.dsp.SonoraDspRuntime
+import com.example.core.library.data.db.SonoraDatabase
+import com.example.core.library.data.prefs.SettingsRepository
 import com.example.core.companion.BackupManager
 import com.example.core.companion.BackupPreview
 import com.example.core.companion.DiscoveryAndExtras
@@ -58,22 +59,22 @@ import java.io.OutputStream
 import java.nio.ByteOrder
 
 /**
- * Modular Phases 3–8 hub owned by [SonoraViewModel] to keep ViewModel files concise.
+ * Modular companion hub owned by [SonoraViewModel] to keep ViewModel files concise.
  * Hosts flows and actions for playlist management, search history, tags/moods/notes,
  * safe tag editing with undo, smart playlists, DSP presets, lyrics, stats, backup,
  * bookmarks, alarms, scrobbling, play similar, auto-mix, and safe WAV ringtone cutting.
  */
 class SonoraCompanionHub(
-    private val container: AppContainer,
+    private val database: SonoraDatabase,
+    private val settingsRepo: SettingsRepository,
     private val appContext: Context,
     private val scope: CoroutineScope
 ) {
-    private val phaseDao = container.database.phaseDao()
-    private val trackDao = container.database.trackDao()
-    private val personalDao = container.database.personalStateDao()
-    private val playlistDao = container.database.playlistDao()
-    private val tagAndMoodDao = container.database.tagAndMoodDao()
-    private val settingsRepo = container.settingsRepository
+    private val phaseDao = database.phaseDao()
+    private val trackDao = database.trackDao()
+    private val personalDao = database.personalStateDao()
+    private val playlistDao = database.playlistDao()
+    private val tagAndMoodDao = database.tagAndMoodDao()
 
     // Live DSP telemetry
     val dspConfig: StateFlow<DspConfig> = SonoraDspRuntime.config
@@ -194,6 +195,19 @@ class SonoraCompanionHub(
 
     fun removeTrackFromPlaylist(playlistId: Long, fingerprint: String) {
         scope.launch(Dispatchers.IO) { phaseDao.removeTrackFromPlaylist(playlistId, fingerprint) }
+    }
+
+    fun reorderPlaylistTracks(playlistId: Long, orderedFingerprints: List<String>) {
+        scope.launch(Dispatchers.IO) {
+            phaseDao.clearPlaylistTracks(playlistId)
+            if (orderedFingerprints.isNotEmpty()) {
+                phaseDao.insertPlaylistTracks(
+                    orderedFingerprints.mapIndexed { idx, fp ->
+                        PlaylistTrackCrossRef(playlistId, idx, fp)
+                    }
+                )
+            }
+        }
     }
 
     suspend fun exportPlaylistString(playlistId: Long, playlistName: String, format: PlaylistFileFormat, relative: Boolean): String =
@@ -451,11 +465,11 @@ class SonoraCompanionHub(
         scope.launch(Dispatchers.IO) { phaseDao.clearPlayEvents() }
     }
 
-    suspend fun buildBackupJson(theme: ThemeConfig): String = BackupManager.exportJson(container.database, theme)
+    suspend fun buildBackupJson(theme: ThemeConfig): String = BackupManager.exportJson(database, theme)
     fun previewBackup(json: String): BackupPreview? = BackupManager.preview(json)
     fun restoreBackup(json: String, onDone: (Boolean) -> Unit) {
         scope.launch {
-            val restoredTheme = runCatching { BackupManager.restore(json, container.database) }.getOrNull()
+            val restoredTheme = runCatching { BackupManager.restore(json, database) }.getOrNull()
             if (restoredTheme != null) {
                 settingsRepo.updateThemeConfig { restoredTheme }
                 onDone(true)

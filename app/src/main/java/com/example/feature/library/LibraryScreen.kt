@@ -1,80 +1,49 @@
 package com.example.feature.library
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Label
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.ViewHeadline
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,814 +51,690 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
-import com.example.core.designsystem.ExpressiveScreenHeader
-import com.example.core.designsystem.ExpressiveStaggerItem
-import com.example.core.designsystem.ExpressiveTonalChip
-import com.example.core.designsystem.SonoraShapes
-import com.example.core.designsystem.SonoraTheme
+import com.example.core.designsystem.LocalSonoraHazeState
+import com.example.core.designsystem.SonoraAmbientParticles
+import com.example.core.designsystem.SonoraExpressiveShapes
+import com.example.core.designsystem.segmentedCardShape
 import com.example.core.library.data.db.AlbumSummary
 import com.example.core.library.data.db.ArtistSummary
 import com.example.core.library.data.db.FolderSummary
 import com.example.core.library.data.db.GroupSummary
-import com.example.core.library.data.db.MoodEntity
 import com.example.core.library.data.db.PlaylistSummary
-import com.example.core.library.data.db.TagEntity
 import com.example.core.library.data.db.TrackEntity
-import com.example.core.ui.FormatUtils
+import com.example.core.library.data.prefs.NavTab
+import com.example.core.library.data.prefs.SonoraSettings
+import com.example.core.library.sorting.ListSortOption
+import com.example.core.library.sorting.SonoraSorter
+import com.example.core.library.sorting.SortField
+import com.example.core.library.sorting.SortListKeys
+import com.example.core.library.sorting.subtitleLine
 import com.example.core.ui.SonoraArtwork
-import com.example.core.ui.TrackInfoSheet
-import com.example.core.ui.TrackListItem
-import com.example.feature.tags.SwipeMoodTaggingSheet
+import com.example.core.ui.SonoraEmptyState
+import com.example.core.ui.SonoraFastScroller
+import com.example.core.ui.SonoraSortPill
+import com.example.core.ui.SonoraTrackRow
+import com.example.core.ui.formatDuration
 import com.example.ui.SonoraViewModel
+import dev.chrisbanes.haze.hazeSource
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
-@OptIn(ExperimentalFoundationApi::class)
+private sealed interface LibraryDetail {
+    data class Album(val summary: AlbumSummary) : LibraryDetail
+    data class Artist(val summary: ArtistSummary) : LibraryDetail
+    data class Genre(val summary: GroupSummary) : LibraryDetail
+    data class Folder(val summary: FolderSummary) : LibraryDetail
+    data class Playlist(val summary: PlaylistSummary) : LibraryDetail
+}
+
+/**
+ * Single-category Library view controlled by the floating bottom bar [activeTab].
+ * - Zero top tab row (categories live inside the bottom bar)
+ * - Universal Haze-blurred Sort Pill remembered per list
+ * - Immediate rendering while scrolling (zero isScrollInProgress gating, zero stagger delays)
+ * - Unique composite keys + contentType + draggable fast scroller with letter bubble
+ */
 @Composable
 fun LibraryScreen(
+    activeTab: NavTab,
+    settings: SonoraSettings,
     viewModel: SonoraViewModel,
     tracks: List<TrackEntity>,
+    likedTracks: List<TrackEntity>,
     albums: List<AlbumSummary>,
     artists: List<ArtistSummary>,
-    albumArtists: List<ArtistSummary>,
     genres: List<GroupSummary>,
-    composers: List<GroupSummary>,
-    years: List<GroupSummary>,
     folders: List<FolderSummary>,
     playlists: List<PlaylistSummary>,
-    moods: List<MoodEntity>,
-    tags: List<TagEntity>,
     currentTrackId: Long?,
-    viewMode: String,
-    sortField: String,
+    bottomPadding: Dp,
     onPlayFromList: (List<TrackEntity>, Int) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
-    onViewModeChange: (String) -> Unit,
-    onSortFieldChange: (String) -> Unit,
+    onSetSort: (String, ListSortOption) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
-    onOpenSmartBuilder: () -> Unit = {},
-    onOpenTagEditor: (List<TrackEntity>) -> Unit = {},
-    onMetadataSearch: ((String) -> Unit)? = null,
+    onOpenSmartBuilder: () -> Unit,
+    onOpenTagEditor: (List<TrackEntity>) -> Unit,
+    onOpenFolders: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val playlistFolders by viewModel.hub.playlistFolders.collectAsStateWithLifecycle()
-    val playlistMeta by viewModel.hub.playlistMeta.collectAsStateWithLifecycle()
-    val trackTags by viewModel.hub.trackTags.collectAsStateWithLifecycle()
-    val trackMoods by viewModel.hub.trackMoods.collectAsStateWithLifecycle()
+    val hazeState = LocalSonoraHazeState.current
+    val listState = rememberLazyListState()
+    var activeDetail by remember { mutableStateOf<LibraryDetail?>(null) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+
+    val sortListKey = when (activeTab) {
+        NavTab.SONGS -> SortListKeys.SONGS
+        NavTab.ALBUMS -> SortListKeys.ALBUMS
+        NavTab.ARTISTS -> SortListKeys.ARTISTS
+        NavTab.PLAYLISTS -> SortListKeys.PLAYLISTS
+        NavTab.LIKED -> SortListKeys.LIKED
+        NavTab.GENRES -> SortListKeys.GENRES
+        NavTab.FOLDERS -> SortListKeys.FOLDERS
+        NavTab.HOME -> SortListKeys.SONGS
+    }
+    val currentSort = settings.sortOptionFor(sortListKey)
+
+    val sortedTracks = remember(tracks, currentSort, activeTab) {
+        if (activeTab == NavTab.SONGS) SonoraSorter.sortTracks(tracks, currentSort) else emptyList()
+    }
+    val sortedLiked = remember(likedTracks, currentSort, activeTab) {
+        if (activeTab == NavTab.LIKED) SonoraSorter.sortTracks(likedTracks, currentSort) else emptyList()
+    }
+    val sortedAlbums = remember(albums, currentSort, activeTab) {
+        if (activeTab == NavTab.ALBUMS) SonoraSorter.sortAlbums(albums, currentSort) else emptyList()
+    }
+    val sortedArtists = remember(artists, currentSort, activeTab) {
+        if (activeTab == NavTab.ARTISTS) SonoraSorter.sortArtists(artists, currentSort) else emptyList()
+    }
+    val sortedGenres = remember(genres, currentSort, activeTab) {
+        if (activeTab == NavTab.GENRES) SonoraSorter.sortGroups(genres, currentSort) else emptyList()
+    }
+    val sortedFolders = remember(folders, currentSort, activeTab) {
+        if (activeTab == NavTab.FOLDERS) SonoraSorter.sortFolders(folders, currentSort) else emptyList()
+    }
+    val sortedPlaylists = remember(playlists, currentSort, activeTab) {
+        if (activeTab == NavTab.PLAYLISTS) SonoraSorter.sortPlaylists(playlists, currentSort) else emptyList()
+    }
+
     val personalStates by viewModel.hub.personalStates.collectAsStateWithLifecycle()
-    val allNotes by viewModel.hub.allNotes.collectAsStateWithLifecycle()
-
-    val personalByFp = remember(personalStates) { personalStates.associateBy { it.fingerprint } }
-    val notedTrackKeys = remember(allNotes) {
-        allNotes.filter { it.targetType == "track" }.map { it.targetKey }.toSet()
+    val favoriteFps = remember(personalStates) {
+        personalStates.filter { it.isFavorite }.mapTo(HashSet()) { it.fingerprint }
     }
 
-    val orderedTabs = remember(settings.companion.libraryTabOrder, settings.companion.hiddenLibraryTabs) {
-        LibraryTabEngine.resolveOrderedTabs(settings.companion.libraryTabOrder, settings.companion.hiddenLibraryTabs)
-    }
-    var selectedTab by remember { mutableStateOf(orderedTabs.first()) }
-    if (selectedTab !in orderedTabs) selectedTab = orderedTabs.first()
-
-    val activeSortSpec = remember(settings.companion.sortByTab, selectedTab, sortField) {
-        SortSpec.decode(settings.companion.sortByTab[selectedTab.name], sortField)
-    }
-
-    var showSortMenu by remember { mutableStateOf(false) }
-    var showTabEditor by remember { mutableStateOf(false) }
-    var inspectedTrack by remember { mutableStateOf<TrackEntity?>(null) }
-    var selectedAlbum by remember { mutableStateOf<AlbumSummary?>(null) }
-    var selectedArtist by remember { mutableStateOf<ArtistSummary?>(null) }
-    var selectedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
-    var showNewPlaylistDialog by remember { mutableStateOf(false) }
-    var showNewFolderDialog by remember { mutableStateOf(false) }
-    var showSwipeMoods by remember { mutableStateOf(false) }
-    var newPlaylistName by remember { mutableStateOf("") }
-    var newFolderName by remember { mutableStateOf("") }
-    var selectedTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var importFeedback by remember { mutableStateOf<String?>(null) }
-
-    val importPlaylistLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
-            }.onSuccess { text ->
-                viewModel.hub.importPlaylistContent("Imported Playlist", text) { matched ->
-                    importFeedback = "Imported playlist ($matched tracks matched)"
-                }
-            }.onFailure {
-                importFeedback = "Failed to read playlist file"
-            }
-        }
+    val (itemCount, labelProvider) = when (activeTab) {
+        NavTab.SONGS -> sortedTracks.size to { idx: Int -> sortedTracks.getOrNull(idx)?.title.orEmpty() }
+        NavTab.LIKED -> sortedLiked.size to { idx: Int -> sortedLiked.getOrNull(idx)?.title.orEmpty() }
+        NavTab.ALBUMS -> sortedAlbums.size to { idx: Int -> sortedAlbums.getOrNull(idx)?.album.orEmpty() }
+        NavTab.ARTISTS -> sortedArtists.size to { idx: Int -> sortedArtists.getOrNull(idx)?.name.orEmpty() }
+        NavTab.GENRES -> sortedGenres.size to { idx: Int -> sortedGenres.getOrNull(idx)?.name.orEmpty() }
+        NavTab.FOLDERS -> sortedFolders.size to { idx: Int -> sortedFolders.getOrNull(idx)?.folderName.orEmpty() }
+        NavTab.PLAYLISTS -> sortedPlaylists.size to { idx: Int -> sortedPlaylists.getOrNull(idx)?.name.orEmpty() }
+        NavTab.HOME -> 0 to { _: Int -> "" }
     }
 
-    val sortedTracks = remember(tracks, selectedTab, activeSortSpec, personalByFp, notedTrackKeys) {
-        val filtered = if (selectedTab.isTrackFeed) {
-            LibraryTabEngine.filterTracksForTab(selectedTab, tracks, personalByFp, notedTrackKeys)
-        } else tracks
-        LibraryTabEngine.sortTracks(filtered, activeSortSpec, personalByFp)
-    }
-    val sortedAlbums = remember(albums, activeSortSpec) { LibraryTabEngine.sortAlbums(albums, activeSortSpec) }
-    val sortedArtists = remember(artists, activeSortSpec) { LibraryTabEngine.sortArtists(artists, activeSortSpec) }
-    val sortedAlbumArtists = remember(albumArtists, activeSortSpec) { LibraryTabEngine.sortArtists(albumArtists, activeSortSpec) }
+    Box(modifier = modifier.fillMaxSize()) {
+        SonoraAmbientParticles(
+            enabled = settings.particlesEnabled,
+            modifier = Modifier.fillMaxSize()
+        )
 
-    val songsListState = rememberLazyListState()
-    val tokens = SonoraTheme.tokens
-    val shapesCfg = tokens.themeConfig.shapeTargets
-    val artistShape = remember(shapesCfg.artistImage, tokens.themeConfig.cornerScale) {
-        SonoraShapes.shapeFor(shapesCfg.artistImage, tokens.themeConfig.cornerScale)
-    }
-
-    fun applySort(spec: SortSpec) {
-        viewModel.setSortForTab(selectedTab.name, spec.encode())
-        onSortFieldChange(spec.field)
-    }
-
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        floatingActionButton = {
-            if (selectedTab == LibraryTab.PLAYLISTS || selectedTab == LibraryTab.SMART_PLAYLISTS) {
-                FloatingActionButton(
-                    onClick = { if (selectedTab == LibraryTab.SMART_PLAYLISTS) onOpenSmartBuilder() else showNewPlaylistDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = SonoraShapes.shapeFor(shapesCfg.playButton, tokens.themeConfig.cornerScale),
-                    modifier = Modifier.padding(bottom = 8.dp).testTag("library_new_playlist_fab")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.lib_new_playlist))
-                }
-            }
-        }
-    ) { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (selectedTrackIds.isNotEmpty()) {
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { selectedTrackIds = emptySet() }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear selection")
-                        }
-                        Text("${selectedTrackIds.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        val picked = remember(selectedTrackIds, sortedTracks) { sortedTracks.filter { it.id in selectedTrackIds } }
-                        IconButton(onClick = { onPlayFromList(picked, 0); selectedTrackIds = emptySet() }) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play selected")
-                        }
-                        IconButton(onClick = { picked.forEach(onAddToQueue); selectedTrackIds = emptySet() }) {
-                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "Queue selected")
-                        }
-                        IconButton(onClick = { onOpenTagEditor(picked); selectedTrackIds = emptySet() }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Batch edit tags")
-                        }
-                        IconButton(onClick = {
-                            selectedTrackIds = if (selectedTrackIds.size == sortedTracks.size) emptySet()
-                            else sortedTracks.map { it.id }.toSet()
-                        }) {
-                            Icon(Icons.Rounded.SelectAll, contentDescription = "Select all")
-                        }
-                    }
-                }
-            } else {
-                ExpressiveScreenHeader(
-                    title = stringResource(R.string.lib_title),
-                    subtitle = "${tracks.size} tracks · ${LibraryTab.entries.size} tabs",
-                    modifier = Modifier.padding(start = 16.dp, end = 4.dp),
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { showTabEditor = true }, modifier = Modifier.testTag("library_tabs_config")) {
-                                Icon(Icons.Rounded.Tune, contentDescription = "Customize 30 tabs")
-                            }
-                            IconButton(
-                                onClick = {
-                                    val next = when (viewMode) {
-                                        "list" -> "grid"
-                                        "grid" -> "compact"
-                                        else -> "list"
-                                    }
-                                    onViewModeChange(next)
-                                },
-                                modifier = Modifier.testTag("library_view_toggle")
-                            ) {
-                                Icon(
-                                    imageVector = when (viewMode) {
-                                        "grid" -> Icons.Rounded.GridView
-                                        "compact" -> Icons.Rounded.ViewHeadline
-                                        else -> Icons.AutoMirrored.Rounded.ViewList
-                                    },
-                                    contentDescription = viewMode
-                                )
-                            }
-                            Box {
-                                IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("library_sort_button")) {
-                                    Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort")
-                                }
-                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                    SortSpec.AVAILABLE_FIELDS.forEach { (key, label) ->
-                                        val isActive = activeSortSpec.field == key
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    if (isActive) "$label (${if (activeSortSpec.ascending) "↑" else "↓"})" else label
-                                                )
-                                            },
-                                            onClick = {
-                                                val nextSpec = if (isActive) activeSortSpec.copy(ascending = !activeSortSpec.ascending)
-                                                else SortSpec(key, SortSpec.defaultAscending(key))
-                                                applySort(nextSpec)
-                                                showSortMenu = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                )
-            }
-
-            // 30-tab expressive horizontal scroller
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier)
+        ) {
+            // Header row with 32sp bold title and universal Sort Pill
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                items(orderedTabs, key = { it.name }) { tab ->
-                    ExpressiveTonalChip(
-                        label = tab.displayLabel,
-                        selected = tab == selectedTab,
-                        onClick = { selectedTab = tab },
-                        modifier = Modifier.testTag("lib_tab_${tab.name.lowercase()}")
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = activeTab.label,
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$itemCount items",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (activeTab == NavTab.PLAYLISTS) {
+                        FilledTonalIconButton(
+                            onClick = onOpenSmartBuilder,
+                            modifier = Modifier.testTag("library_smart_playlist_button")
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "New smart playlist")
+                        }
+                        FilledTonalIconButton(
+                            onClick = { showCreatePlaylistDialog = true },
+                            modifier = Modifier.testTag("library_create_playlist_button")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "New playlist")
+                        }
+                    }
+                    SonoraSortPill(
+                        listKey = sortListKey,
+                        currentOption = currentSort,
+                        onSelectOption = { onSetSort(sortListKey, it) }
                     )
                 }
             }
 
-            // Sticky per-tab sort + ASC/DESC direction bar
-            val activeSortLabel = SortSpec.AVAILABLE_FIELDS.firstOrNull { it.first == activeSortSpec.field }?.second ?: "Title"
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "${selectedTab.category} · ${selectedTab.displayLabel}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (itemCount == 0) {
+                val (emptyTitle, emptySub, ctaLabel, ctaAction) = when (activeTab) {
+                    NavTab.LIKED -> listOf("No liked tracks yet", "Tap the heart in Now Playing to save favorites.", null, null)
+                    NavTab.PLAYLISTS -> listOf("No playlists yet", "Create a manual or smart playlist to organize music.", "New playlist", { showCreatePlaylistDialog = true })
+                    else -> listOf("Nothing here yet", "Choose folders and scan your device to load your library.", "Choose folders", onOpenFolders)
+                }
+                @Suppress("UNCHECKED_CAST")
+                SonoraEmptyState(
+                    title = emptyTitle as String,
+                    subtitle = emptySub as String,
+                    actionLabel = ctaLabel as String?,
+                    onAction = ctaAction as (() -> Unit)?,
+                    modifier = Modifier.weight(1f)
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { showSortMenu = true }) {
-                        Text(activeSortLabel, style = MaterialTheme.typography.labelMedium)
-                    }
-                    IconButton(
-                        onClick = { applySort(activeSortSpec.copy(ascending = !activeSortSpec.ascending)) },
-                        modifier = Modifier.testTag("library_sort_direction")
-                    ) {
-                        Icon(
-                            imageVector = if (activeSortSpec.ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
-                            contentDescription = if (activeSortSpec.ascending) "Ascending" else "Descending",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            if (selectedTab.isTrackFeed) {
-                if (sortedTracks.isEmpty()) {
-                    EmptyLibraryNotice("No tracks match ${selectedTab.displayLabel} yet.")
-                } else if (viewMode == "grid") {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 156.dp),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 148.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        itemsIndexed(sortedTracks, key = { _, track -> track.id }) { idx, track ->
-                            val isCurrent = track.id == currentTrackId
-                            val isSelected = track.id in selectedTrackIds
-                            var menuOpen by remember { mutableStateOf(false) }
-                            Box {
-                                Surface(
-                                    color = when {
-                                        isSelected -> MaterialTheme.colorScheme.secondaryContainer
-                                        isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                        else -> MaterialTheme.colorScheme.surfaceContainerLow
-                                    },
-                                    shape = MaterialTheme.shapes.large,
-                                    modifier = Modifier
-                                        .clip(MaterialTheme.shapes.large)
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (selectedTrackIds.isNotEmpty()) {
-                                                    selectedTrackIds = if (isSelected) selectedTrackIds - track.id else selectedTrackIds + track.id
-                                                } else onPlayFromList(sortedTracks, idx)
-                                            },
-                                            onLongClick = { menuOpen = true }
-                                        )
-                                ) {
-                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                                            SonoraArtwork(
-                                                contentUri = track.contentUri,
-                                                filePath = track.filePath,
-                                                albumId = track.albumId,
-                                                contentDescription = track.album.ifBlank { track.title },
-                                                shape = MaterialTheme.shapes.medium,
-                                                iconSize = 36.dp,
-                                                maxDecodePx = 384,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                            if (isCurrent || isSelected) {
-                                                Box(
-                                                    Modifier.matchParentSize().clip(MaterialTheme.shapes.medium)
-                                                        .background(Color.Black.copy(alpha = 0.42f)),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.GraphicEq,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(30.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(track.artist.ifBlank { track.folderName }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_play)) }, leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) }, onClick = { menuOpen = false; onPlayFromList(sortedTracks, idx) })
-                                    DropdownMenuItem(text = { Text("Select") }, leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) }, onClick = { menuOpen = false; selectedTrackIds = selectedTrackIds + track.id })
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_play_next)) }, leadingIcon = { Icon(Icons.Rounded.SkipNext, null) }, onClick = { menuOpen = false; onPlayNext(track) })
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_add_to_queue)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) }, onClick = { menuOpen = false; onAddToQueue(track) })
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_info)) }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { menuOpen = false; inspectedTrack = track })
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Box(Modifier.fillMaxSize()) {
-                        LazyColumn(state = songsListState, contentPadding = PaddingValues(top = 2.dp, bottom = 148.dp, end = 20.dp)) {
-                            itemsIndexed(sortedTracks, key = { _, track -> track.id }) { idx, track ->
-                                val isSelected = track.id in selectedTrackIds
-                                val isFav = personalByFp[track.fingerprint]?.isFavorite == true
-                                ExpressiveStaggerItem(index = idx) {
-                                    Box(Modifier.background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent)) {
-                                        TrackListItem(
-                                            track = track,
-                                            compact = viewMode == "compact",
-                                            isCurrent = track.id == currentTrackId,
-                                            isFavorite = isFav,
-                                            onToggleFavorite = { viewModel.hub.setFavorite(track.fingerprint, !isFav) },
-                                            onPlayClick = {
-                                                if (selectedTrackIds.isNotEmpty()) {
-                                                    selectedTrackIds = if (isSelected) selectedTrackIds - track.id else selectedTrackIds + track.id
-                                                } else onPlayFromList(sortedTracks, idx)
-                                            },
-                                            onPlayNext = { onPlayNext(track) },
-                                            onAddToQueue = { onAddToQueue(track) },
-                                            onShowInfo = { inspectedTrack = track }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        FastScrollerOverlay(
-                            itemsCount = sortedTracks.size,
-                            letterAt = { i -> sortedTracks.getOrNull(i)?.title?.take(1)?.uppercase().orEmpty() },
-                            listState = songsListState,
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(bottom = 148.dp)
-                        )
-                    }
-                }
             } else {
-                when (selectedTab) {
-                    LibraryTab.ALBUMS -> {
-                        val albumRepTracks = remember(tracks) { tracks.groupBy { it.album }.mapValues { it.value.firstOrNull() } }
-                        if (sortedAlbums.isEmpty()) EmptyLibraryNotice("No albums found yet.")
-                        else LazyColumn(contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(sortedAlbums, key = { it.album }) { item ->
-                                val rep = albumRepTracks[item.album]
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { selectedAlbum = item }
-                                ) {
-                                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        val albumArtShapeId = remember(shapesCfg.albumArt, shapesCfg.randomPerSong, rep?.id) {
-                                            SonoraShapes.resolveForTrack(shapesCfg.albumArt, shapesCfg.randomPerSong, rep?.id ?: 0L)
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = if (itemCount >= 18) 28.dp else 16.dp,
+                            top = 4.dp,
+                            bottom = bottomPadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        when (activeTab) {
+                            NavTab.SONGS -> {
+                                itemsIndexed(
+                                    items = sortedTracks,
+                                    key = { idx, t -> "song_${t.id}_$idx" },
+                                    contentType = { _, _ -> "track_row" }
+                                ) { idx, track ->
+                                    SonoraTrackRow(
+                                        track = track,
+                                        index = idx,
+                                        count = sortedTracks.size,
+                                        isPlaying = track.id == currentTrackId,
+                                        isFavorite = track.fingerprint in favoriteFps,
+                                        onClick = { onPlayFromList(sortedTracks, idx) },
+                                        onPlayNext = { onPlayNext(track) },
+                                        onAddToQueue = { onAddToQueue(track) },
+                                        onEditTags = { onOpenTagEditor(listOf(track)) },
+                                        onToggleFavorite = {
+                                            viewModel.hub.setFavorite(track.fingerprint, track.fingerprint !in favoriteFps)
                                         }
-                                        val albumArtShape = remember(albumArtShapeId, tokens.themeConfig.cornerScale) {
-                                            SonoraShapes.shapeFor(albumArtShapeId, tokens.themeConfig.cornerScale)
-                                        }
-                                        SonoraArtwork(
-                                            contentUri = rep?.contentUri,
-                                            filePath = rep?.filePath,
-                                            albumId = rep?.albumId,
-                                            contentDescription = item.album,
-                                            modifier = Modifier.size(50.dp),
-                                            shape = albumArtShape,
-                                            iconSize = 22.dp,
-                                            maxDecodePx = 192
-                                        )
-                                        Column(Modifier.weight(1f)) {
-                                            Text(item.album, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("${item.albumArtist.ifBlank { "Various" }} · ${FormatUtils.formatDuration(item.totalDurationMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        Text(item.trackCount.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                                    )
                                 }
                             }
-                        }
-                    }
-
-                    LibraryTab.ARTISTS -> {
-                        if (sortedArtists.isEmpty()) EmptyLibraryNotice("No artists found yet.")
-                        else LazyColumn(contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(sortedArtists, key = { it.name }) { item ->
-                                GroupRowCard(Icons.Rounded.Person, item.name, "${item.albumCount} albums", item.trackCount, artistShape) { selectedArtist = item }
-                            }
-                        }
-                    }
-
-                    LibraryTab.ALBUM_ARTISTS -> {
-                        if (sortedAlbumArtists.isEmpty()) EmptyLibraryNotice("No album artists found yet.")
-                        else LazyColumn(contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(sortedAlbumArtists, key = { it.name }) { item ->
-                                GroupRowCard(Icons.Rounded.Person, item.name, "${item.albumCount} albums", item.trackCount, artistShape) { selectedArtist = item }
-                            }
-                        }
-                    }
-
-                    LibraryTab.GENRES -> ClickableGroupList(LibraryTabEngine.sortGroups(genres, activeSortSpec), Icons.AutoMirrored.Rounded.Label, "Genres") { g ->
-                        tracks.filter { it.genre == g.name }.takeIf { it.isNotEmpty() }?.let { onPlayFromList(it, 0) }
-                    }
-
-                    LibraryTab.COMPOSERS -> ClickableGroupList(LibraryTabEngine.sortGroups(composers, activeSortSpec), Icons.Rounded.Person, "Composers") { g ->
-                        tracks.filter { it.composer == g.name }.takeIf { it.isNotEmpty() }?.let { onPlayFromList(it, 0) }
-                    }
-
-                    LibraryTab.YEARS -> ClickableGroupList(LibraryTabEngine.sortGroups(years, activeSortSpec), Icons.Rounded.CalendarMonth, "Years") { g ->
-                        val yr = g.name.toIntOrNull()
-                        tracks.filter { it.year == yr }.takeIf { it.isNotEmpty() }?.let { onPlayFromList(it, 0) }
-                    }
-
-                    LibraryTab.DECADES -> {
-                        val groups = remember(tracks, activeSortSpec) { LibraryTabEngine.sortGroups(LibraryTabEngine.groupDecades(tracks), activeSortSpec) }
-                        ClickableGroupList(groups, Icons.Rounded.CalendarMonth, "Decades") { g ->
-                            tracks.filter { LibraryTabEngine.decadeOf(it.year) == g.name }.takeIf { it.isNotEmpty() }?.let { onPlayFromList(it, 0) }
-                        }
-                    }
-
-                    LibraryTab.FOLDERS -> {
-                        if (folders.isEmpty()) EmptyLibraryNotice("No folders found yet.")
-                        else LazyColumn(contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(folders, key = { it.folderPath }) { folder ->
-                                GroupRowCard(Icons.Rounded.Folder, folder.folderName, folder.folderPath, folder.trackCount) {
-                                    tracks.filter { it.folderPath == folder.folderPath }.takeIf { it.isNotEmpty() }?.let { onPlayFromList(it, 0) }
-                                }
-                            }
-                        }
-                    }
-
-                    LibraryTab.FOLDER_PATHS -> {
-                        val groups = remember(tracks, activeSortSpec) { LibraryTabEngine.sortGroups(LibraryTabEngine.groupFolderPaths(tracks), activeSortSpec) }
-                        ClickableGroupList(groups, Icons.Rounded.Folder, "Folder Paths") { g ->
-                            tracks.filter { it.folderPath.ifBlank { "/" } == g.name }.takeIf { it.isNotEmpty() }?.let { onPlayFromList(it, 0) }
-                        }
-                    }
-
-                    LibraryTab.FORMATS -> {
-                        val groups = remember(tracks, activeSortSpec) { LibraryTabEngine.sortGroups(LibraryTabEngine.groupFormats(tracks), activeSortSpec) }
-                        ClickableGroupList(groups, Icons.Rounded.AudioFile, "Formats") { g ->
-                            tracks.filter { it.formatExtension.uppercase().ifBlank { "OTHER" } == g.name }.takeIf { it.isNotEmpty() }?.let { onPlayFromList(it, 0) }
-                        }
-                    }
-
-                    LibraryTab.BITRATE_TIERS -> {
-                        val groups = remember(tracks, activeSortSpec) { LibraryTabEngine.sortGroups(LibraryTabEngine.groupBitrateTiers(tracks), activeSortSpec) }
-                        ClickableGroupList(groups, Icons.Rounded.Speed, "Bitrate Tiers") { g ->
-                            tracks.filter { LibraryTabEngine.bitrateTierOf(it.bitrateKbps) == g.name }.takeIf { it.isNotEmpty() }?.let { onPlayFromList(it, 0) }
-                        }
-                    }
-
-                    LibraryTab.SAMPLE_RATES -> {
-                        val groups = remember(tracks, activeSortSpec) { LibraryTabEngine.sortGroups(LibraryTabEngine.groupSampleRates(tracks), activeSortSpec) }
-                        ClickableGroupList(groups, Icons.Rounded.HighQuality, "Sample Rates") { g ->
-                            tracks.filter { LibraryTabEngine.sampleRateLabelOf(it.sampleRateHz) == g.name }.takeIf { it.isNotEmpty() }?.let { onPlayFromList(it, 0) }
-                        }
-                    }
-
-                    LibraryTab.PLAYLISTS, LibraryTab.SMART_PLAYLISTS -> {
-                        val visiblePlaylists = remember(playlists, selectedTab) {
-                            if (selectedTab == LibraryTab.SMART_PLAYLISTS) playlists.filter { it.isSmart } else playlists
-                        }
-                        val metaMap = remember(playlistMeta) { playlistMeta.associateBy { it.playlistId } }
-                        LazyColumn(contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            item {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AssistChip(onClick = onOpenSmartBuilder, label = { Text("Smart Builder") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(16.dp)) })
-                                    AssistChip(onClick = { showNewFolderDialog = true }, label = { Text("New Folder") }, leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(16.dp)) })
-                                    AssistChip(onClick = { importPlaylistLauncher.launch(arrayOf("*/*")) }, label = { Text("Import") }, leadingIcon = { Icon(Icons.Rounded.FileUpload, null, Modifier.size(16.dp)) })
-                                }
-                            }
-                            importFeedback?.let { msg -> item { Text(msg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) } }
-                            if (playlistFolders.isNotEmpty() && selectedTab == LibraryTab.PLAYLISTS) {
-                                item {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        items(playlistFolders, key = { it.id }) { f ->
-                                            AssistChip(onClick = {}, label = { Text(f.name) }, leadingIcon = { Icon(Icons.Rounded.Folder, null, Modifier.size(14.dp)) })
+                            NavTab.LIKED -> {
+                                itemsIndexed(
+                                    items = sortedLiked,
+                                    key = { idx, t -> "liked_${t.id}_$idx" },
+                                    contentType = { _, _ -> "track_row" }
+                                ) { idx, track ->
+                                    SonoraTrackRow(
+                                        track = track,
+                                        index = idx,
+                                        count = sortedLiked.size,
+                                        isPlaying = track.id == currentTrackId,
+                                        isFavorite = true,
+                                        onClick = { onPlayFromList(sortedLiked, idx) },
+                                        onPlayNext = { onPlayNext(track) },
+                                        onAddToQueue = { onAddToQueue(track) },
+                                        onEditTags = { onOpenTagEditor(listOf(track)) },
+                                        onToggleFavorite = {
+                                            viewModel.hub.setFavorite(track.fingerprint, false)
                                         }
-                                    }
+                                    )
                                 }
                             }
-                            if (visiblePlaylists.isEmpty()) {
-                                item { EmptyLibraryNotice(if (selectedTab == LibraryTab.SMART_PLAYLISTS) "Tap + to build a rule-based Smart Playlist." else "Tap + to create a playlist or import M3U/PLS/XSPF.") }
-                            }
-                            items(visiblePlaylists, key = { it.id }) { pl ->
-                                val m = metaMap[pl.id]
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { selectedPlaylist = pl }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            Modifier.size(38.dp).clip(MaterialTheme.shapes.small)
-                                                .background(Color(m?.coverColorArgb ?: 0xFFFF9B66).copy(alpha = 0.25f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = Color(m?.coverColorArgb ?: 0xFFFF9B66))
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Text(pl.name, style = MaterialTheme.typography.titleSmall)
-                                                if (pl.isPinned) Icon(Icons.Rounded.PushPin, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                                            }
-                                            Text(
-                                                (if (pl.isSmart) "Smart · " else "") + stringResource(R.string.lib_tracks_count_fmt, pl.trackCount),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            NavTab.ALBUMS -> {
+                                itemsIndexed(
+                                    items = sortedAlbums,
+                                    key = { idx, a -> "album_${a.album}_${a.albumId}_$idx" },
+                                    contentType = { _, _ -> "album_row" }
+                                ) { idx, album ->
+                                    GroupRowCard(
+                                        title = album.album.ifBlank { "Unknown album" },
+                                        subtitle = "${album.albumArtist.ifBlank { "Unknown artist" }} • ${album.trackCount} tracks",
+                                        index = idx,
+                                        count = sortedAlbums.size,
+                                        leading = {
+                                            SonoraArtwork(
+                                                contentUri = null,
+                                                filePath = null,
+                                                albumId = album.albumId,
+                                                contentDescription = album.album,
+                                                shape = SonoraExpressiveShapes.Cookie9Shape,
+                                                maxDecodePx = 168,
+                                                modifier = Modifier.size(56.dp)
                                             )
-                                        }
-                                        IconButton(onClick = { onDeletePlaylist(pl.id) }) {
-                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete playlist", modifier = Modifier.size(20.dp))
-                                        }
-                                    }
+                                        },
+                                        onClick = { activeDetail = LibraryDetail.Album(album) }
+                                    )
                                 }
                             }
+                            NavTab.ARTISTS -> {
+                                itemsIndexed(
+                                    items = sortedArtists,
+                                    key = { idx, a -> "artist_${a.name}_$idx" },
+                                    contentType = { _, _ -> "artist_row" }
+                                ) { idx, artist ->
+                                    val cleanName = artist.name.takeIf { it.isNotBlank() && !it.all(Char::isDigit) }
+                                        ?: "Unknown artist"
+                                    GroupRowCard(
+                                        title = cleanName,
+                                        subtitle = "${artist.albumCount} albums • ${artist.trackCount} tracks",
+                                        index = idx,
+                                        count = sortedArtists.size,
+                                        leading = {
+                                            IconBadge(Icons.Rounded.Person)
+                                        },
+                                        onClick = { activeDetail = LibraryDetail.Artist(artist) }
+                                    )
+                                }
+                            }
+                            NavTab.GENRES -> {
+                                itemsIndexed(
+                                    items = sortedGenres,
+                                    key = { idx, g -> "genre_${g.name}_$idx" },
+                                    contentType = { _, _ -> "genre_row" }
+                                ) { idx, genre ->
+                                    GroupRowCard(
+                                        title = genre.name.ifBlank { "Unknown genre" },
+                                        subtitle = "${genre.trackCount} tracks",
+                                        index = idx,
+                                        count = sortedGenres.size,
+                                        leading = { IconBadge(Icons.Rounded.Category) },
+                                        onClick = { activeDetail = LibraryDetail.Genre(genre) }
+                                    )
+                                }
+                            }
+                            NavTab.FOLDERS -> {
+                                itemsIndexed(
+                                    items = sortedFolders,
+                                    key = { idx, f -> "folder_${f.folderPath}_$idx" },
+                                    contentType = { _, _ -> "folder_row" }
+                                ) { idx, folder ->
+                                    GroupRowCard(
+                                        title = folder.folderName,
+                                        subtitle = "${folder.trackCount} tracks • ${folder.folderPath}",
+                                        index = idx,
+                                        count = sortedFolders.size,
+                                        leading = { IconBadge(Icons.Rounded.Folder) },
+                                        onClick = { activeDetail = LibraryDetail.Folder(folder) }
+                                    )
+                                }
+                            }
+                            NavTab.PLAYLISTS -> {
+                                itemsIndexed(
+                                    items = sortedPlaylists,
+                                    key = { idx, p -> "playlist_${p.id}_$idx" },
+                                    contentType = { _, _ -> "playlist_row" }
+                                ) { idx, playlist ->
+                                    GroupRowCard(
+                                        title = playlist.name,
+                                        subtitle = "${if (playlist.isSmart) "Smart • " else ""}${playlist.trackCount} tracks",
+                                        index = idx,
+                                        count = sortedPlaylists.size,
+                                        leading = {
+                                            IconBadge(if (playlist.isSmart) Icons.Rounded.AutoAwesome else Icons.Rounded.QueueMusic)
+                                        },
+                                        trailing = {
+                                            IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
+                                                Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        },
+                                        onClick = { activeDetail = LibraryDetail.Playlist(playlist) }
+                                    )
+                                }
+                            }
+                            NavTab.HOME -> Unit
                         }
                     }
 
-                    LibraryTab.MOODS -> {
-                        LazyColumn(contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            item {
-                                AssistChip(
-                                    onClick = { showSwipeMoods = true },
-                                    label = { Text("Start Swipe Tagging Session") },
-                                    leadingIcon = { Icon(Icons.Rounded.Mood, null, Modifier.size(18.dp)) }
-                                )
-                            }
-                            items(moods, key = { it.id }) { mood ->
-                                val fps = trackMoods.filter { it.moodId == mood.id }.map { it.fingerprint }.toSet()
-                                val moodTracks = tracks.filter { it.fingerprint in fps }
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(enabled = moodTracks.isNotEmpty()) { onPlayFromList(moodTracks, 0) }
-                                ) {
-                                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Box(Modifier.size(34.dp).clip(CircleShape).background(Color(mood.colorArgb).copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Rounded.Mood, contentDescription = null, tint = Color(mood.colorArgb), modifier = Modifier.size(18.dp))
-                                        }
-                                        Text(mood.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                        Text(moodTracks.size.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    LibraryTab.TAGS -> {
-                        if (tags.isEmpty()) EmptyLibraryNotice("No custom tags yet. Open any track's details to create colored tags.")
-                        else LazyColumn(contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(tags, key = { it.id }) { tag ->
-                                val fps = trackTags.filter { it.tagId == tag.id }.map { it.fingerprint }.toSet()
-                                val tagTracks = tracks.filter { it.fingerprint in fps }
-                                GroupRowCard(Icons.AutoMirrored.Rounded.Label, tag.name, tag.groupName, tagTracks.size) {
-                                    if (tagTracks.isNotEmpty()) onPlayFromList(tagTracks, 0)
-                                }
-                            }
-                        }
-                    }
-
-                    else -> EmptyLibraryNotice("No items in ${selectedTab.displayLabel}.")
+                    SonoraFastScroller(
+                        listState = listState,
+                        itemCount = itemCount,
+                        labelProvider = labelProvider,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 2.dp, bottom = bottomPadding)
+                    )
                 }
             }
         }
     }
 
-    if (showNewPlaylistDialog) {
+    if (showCreatePlaylistDialog) {
+        var name by remember { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { showNewPlaylistDialog = false },
-            title = { Text(stringResource(R.string.lib_new_playlist)) },
+            onDismissRequest = { showCreatePlaylistDialog = false },
+            title = { Text("New playlist") },
             text = {
                 OutlinedTextField(
-                    value = newPlaylistName,
-                    onValueChange = { newPlaylistName = it },
-                    label = { Text(stringResource(R.string.lib_playlist_name_hint)) },
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Playlist name") },
                     singleLine = true,
-                    modifier = Modifier.testTag("playlist_name_input")
+                    modifier = Modifier.fillMaxWidth().testTag("create_playlist_name_input")
                 )
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
-                        if (newPlaylistName.isNotBlank()) {
-                            onCreatePlaylist(newPlaylistName)
-                            newPlaylistName = ""
-                            showNewPlaylistDialog = false
+                        if (name.isNotBlank()) {
+                            onCreatePlaylist(name.trim())
+                            showCreatePlaylistDialog = false
                         }
                     },
-                    modifier = Modifier.testTag("playlist_create_confirm")
-                ) { Text(stringResource(R.string.lib_create)) }
-            },
-            dismissButton = { TextButton(onClick = { showNewPlaylistDialog = false }) { Text(stringResource(R.string.lib_cancel)) } }
-        )
-    }
-
-    if (showNewFolderDialog) {
-        AlertDialog(
-            onDismissRequest = { showNewFolderDialog = false },
-            title = { Text("New Playlist Folder") },
-            text = { OutlinedTextField(value = newFolderName, onValueChange = { newFolderName = it }, label = { Text("Folder name") }, singleLine = true) },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (newFolderName.isNotBlank()) {
-                        viewModel.hub.createPlaylistFolder(newFolderName)
-                        newFolderName = ""
-                        showNewFolderDialog = false
-                    }
-                }) { Text(stringResource(R.string.lib_create)) }
-            },
-            dismissButton = { TextButton(onClick = { showNewFolderDialog = false }) { Text(stringResource(R.string.lib_cancel)) } }
-        )
-    }
-
-    if (showTabEditor) {
-        val allNames = LibraryTab.entries.map { it.name }
-        val configured = settings.companion.libraryTabOrder.split(",").filter { it in allNames }
-        val fullOrder = configured + allNames.filterNot { it in configured }
-        TabOrderSheet(
-            tabOrder = fullOrder,
-            hiddenTabs = settings.companion.hiddenLibraryTabs,
-            labelFor = { key -> LibraryTab.entries.firstOrNull { it.name == key }?.let { "${it.displayLabel} · ${it.category}" } ?: key },
-            onApply = { newOrder, newHidden ->
-                viewModel.updateCompanion {
-                    it.copy(libraryTabOrder = newOrder.joinToString(","), hiddenLibraryTabs = newHidden)
+                    modifier = Modifier.testTag("create_playlist_confirm")
+                ) {
+                    Text("Create")
                 }
             },
-            onDismiss = { showTabEditor = false }
+            dismissButton = {
+                TextButton(onClick = { showCreatePlaylistDialog = false }) { Text("Cancel") }
+            }
         )
     }
 
-    selectedAlbum?.let { album ->
-        AlbumDetailSheet(
-            album = album,
-            albumTracks = tracks.filter { it.album == album.album },
-            onPlayFromList = onPlayFromList,
-            onMetadataClick = onMetadataSearch,
-            onDismiss = { selectedAlbum = null }
-        )
-    }
-
-    selectedArtist?.let { artist ->
-        ArtistDetailSheet(
-            artist = artist,
-            artistTracks = tracks.filter { it.artist == artist.name || it.albumArtist == artist.name },
-            personalByFp = personalByFp,
-            onPlayFromList = onPlayFromList,
-            onMetadataClick = onMetadataSearch,
-            onDismiss = { selectedArtist = null }
-        )
-    }
-
-    selectedPlaylist?.let { pl ->
-        val refs by viewModel.hub.observePlaylistTrackRefs(pl.id).collectAsStateWithLifecycle(initialValue = emptyList())
-        val byFp = remember(tracks) { tracks.associateBy { it.fingerprint } }
-        val plTracks = remember(refs, byFp) { refs.mapNotNull { byFp[it.fingerprint] } }
-        val meta = playlistMeta.firstOrNull { it.playlistId == pl.id }
-        PlaylistDetailSheet(
-            playlist = pl,
-            meta = meta,
-            folders = playlistFolders,
-            playlistTracks = plTracks,
+    activeDetail?.let { detail ->
+        LibraryDetailModal(
+            detail = detail,
             allTracks = tracks,
+            settings = settings,
+            viewModel = viewModel,
+            currentTrackId = currentTrackId,
             onPlayFromList = onPlayFromList,
-            onUpdateDetails = { n, d, p, c, f -> viewModel.hub.updatePlaylistDetails(pl.id, n, d, p, c, f) },
-            onAddTracks = { list, cb -> viewModel.hub.addTracksToPlaylist(pl.id, list, cb) },
-            onRemoveTrack = { fp -> viewModel.hub.removeTrackFromPlaylist(pl.id, fp) },
-            onExportFormat = { fmt, rel -> viewModel.hub.exportPlaylistString(pl.id, pl.name, fmt, rel) },
-            onDeletePlaylist = { onDeletePlaylist(pl.id) },
-            onDismiss = { selectedPlaylist = null }
-        )
-    }
-
-    if (showSwipeMoods) {
-        SwipeMoodTaggingSheet(
-            tracks = sortedTracks,
-            moods = moods,
-            onApplyMood = { fp, moodId, intensity -> viewModel.hub.setTrackMood(fp, moodId, intensity) },
-            onDismiss = { showSwipeMoods = false }
-        )
-    }
-
-    inspectedTrack?.let { track ->
-        TrackInfoSheet(
-            track = track,
-            onMetadataClick = onMetadataSearch,
-            onDismiss = { inspectedTrack = null }
+            onPlayNext = onPlayNext,
+            onAddToQueue = onAddToQueue,
+            onSetSort = onSetSort,
+            onDismiss = { activeDetail = null }
         )
     }
 }
 
 @Composable
-private fun ClickableGroupList(
-    itemsList: List<GroupSummary>,
-    icon: ImageVector,
-    label: String,
-    onClick: (GroupSummary) -> Unit
-) {
-    if (itemsList.isEmpty()) {
-        EmptyLibraryNotice("No $label found yet.")
-    } else {
-        LazyColumn(contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 148.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(itemsList, key = { it.name }) { item ->
-                GroupRowCard(icon, item.name, "", item.trackCount) { onClick(item) }
-            }
+private fun IconBadge(icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Surface(
+        shape = SonoraExpressiveShapes.Cookie7Shape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.size(52.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }
 
 @Composable
 private fun GroupRowCard(
-    icon: ImageVector,
     title: String,
     subtitle: String,
+    index: Int,
     count: Int,
-    badgeShape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.small,
-    onClick: (() -> Unit)? = null
+    leading: @Composable () -> Unit,
+    onClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).let { m ->
-            if (onClick != null) m.clickable(onClick = onClick) else m
-        }
+        shape = segmentedCardShape(index, count, outerCorner = 24.dp, innerCorner = 8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(44.dp).clip(badgeShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            leading()
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle.isNotBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            trailing?.invoke()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryDetailModal(
+    detail: LibraryDetail,
+    allTracks: List<TrackEntity>,
+    settings: SonoraSettings,
+    viewModel: SonoraViewModel,
+    currentTrackId: Long?,
+    onPlayFromList: (List<TrackEntity>, Int) -> Unit,
+    onPlayNext: (TrackEntity) -> Unit,
+    onAddToQueue: (TrackEntity) -> Unit,
+    onSetSort: (String, ListSortOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptic = LocalHapticFeedback.current
+
+    val (title, listKey, baseTracks, playlistId) = when (detail) {
+        is LibraryDetail.Album -> DetailData(
+            detail.summary.album.ifBlank { "Unknown album" },
+            SortListKeys.album(detail.summary.album),
+            remember(allTracks, detail) { allTracks.filter { it.album == detail.summary.album } },
+            null
+        )
+        is LibraryDetail.Artist -> DetailData(
+            detail.summary.name.takeIf { it.isNotBlank() && !it.all(Char::isDigit) } ?: "Unknown artist",
+            SortListKeys.artist(detail.summary.name),
+            remember(allTracks, detail) { allTracks.filter { it.artist == detail.summary.name || it.albumArtist == detail.summary.name } },
+            null
+        )
+        is LibraryDetail.Genre -> DetailData(
+            detail.summary.name.ifBlank { "Unknown genre" },
+            SortListKeys.genre(detail.summary.name),
+            remember(allTracks, detail) { allTracks.filter { it.genre == detail.summary.name } },
+            null
+        )
+        is LibraryDetail.Folder -> DetailData(
+            detail.summary.folderName,
+            SortListKeys.folder(detail.summary.folderPath),
+            remember(allTracks, detail) { allTracks.filter { it.folderPath == detail.summary.folderPath } },
+            null
+        )
+        is LibraryDetail.Playlist -> {
+            val refs by viewModel.hub.observePlaylistTrackRefs(detail.summary.id)
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val ordered = remember(refs, allTracks) {
+                val byFp = allTracks.associateBy { it.fingerprint }
+                refs.sortedBy { it.position }.mapNotNull { byFp[it.fingerprint] }
+            }
+            DetailData(detail.summary.name, SortListKeys.playlist(detail.summary.id), ordered, detail.summary.id)
+        }
+    }
+
+    val sortOption = settings.sortOptionFor(listKey)
+    val displayTracks = remember(baseTracks, sortOption) { SonoraSorter.sortTracks(baseTracks, sortOption) }
+    val canReorder = playlistId != null && sortOption.field == SortField.CUSTOM
+    val lazyListState = rememberLazyListState()
+    val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        if (playlistId != null && canReorder) {
+            val mutable = displayTracks.toMutableList()
+            mutable.add(to.index, mutable.removeAt(from.index))
+            viewModel.hub.reorderPlaylistTracks(playlistId, mutable.map { it.fingerprint })
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${displayTracks.size} tracks",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                SonoraSortPill(
+                    listKey = listKey,
+                    currentOption = sortOption,
+                    onSelectOption = { onSetSort(listKey, it) }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { if (displayTracks.isNotEmpty()) onPlayFromList(displayTracks, 0) },
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Play")
+                }
+                FilledTonalButton(
+                    onClick = { if (displayTracks.isNotEmpty()) onPlayFromList(displayTracks.shuffled(), 0) },
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Shuffle")
                 }
             }
-            if (count > 0) {
-                Text(count.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            LazyColumn(
+                state = lazyListState,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                itemsIndexed(
+                    items = displayTracks,
+                    key = { idx, t -> "${listKey}_${t.id}_$idx" }
+                ) { idx, track ->
+                    if (canReorder) {
+                        ReorderableItem(reorderState, key = "${listKey}_${track.id}_$idx") { isDragging ->
+                            Surface(
+                                shape = segmentedCardShape(idx, displayTracks.size, outerCorner = 22.dp, innerCorner = 8.dp),
+                                color = if (isDragging) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainer,
+                                onClick = { onPlayFromList(displayTracks, idx) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = {},
+                                        modifier = Modifier.draggableHandle(
+                                            onDragStarted = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                                        )
+                                    ) {
+                                        Icon(Icons.Rounded.DragHandle, contentDescription = "Reorder track")
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(track.subtitleLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text(formatDuration(track.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+                                }
+                            }
+                        }
+                    } else {
+                        SonoraTrackRow(
+                            track = track,
+                            index = idx,
+                            count = displayTracks.size,
+                            isPlaying = track.id == currentTrackId,
+                            onClick = { onPlayFromList(displayTracks, idx) },
+                            onPlayNext = { onPlayNext(track) },
+                            onAddToQueue = { onAddToQueue(track) }
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-@Composable
-private fun EmptyLibraryNotice(message: String) {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large) {
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-        }
-    }
-}
+private data class DetailData(
+    val title: String,
+    val listKey: String,
+    val tracks: List<TrackEntity>,
+    val playlistId: Long?
+)

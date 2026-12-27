@@ -3,13 +3,15 @@ package com.example.ui
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.AppContainer
+import com.example.core.audio.AudioCapabilitiesDetector
 import com.example.core.audio.HardwareAudioCapabilities
+import com.example.core.audio.dsp.DspConfig
 import com.example.core.audio.playback.PlaybackUiState
-import com.example.core.designsystem.SeedPalette
+import com.example.core.audio.playback.SonoraPlayerController
+import com.example.core.designsystem.ThemeConfig
 import com.example.core.designsystem.ThemeMode
+import com.example.core.library.data.LibraryRepository
 import com.example.core.library.data.ScanStatus
 import com.example.core.library.data.db.AlbumSummary
 import com.example.core.library.data.db.ArtistSummary
@@ -20,21 +22,36 @@ import com.example.core.library.data.db.MoodEntity
 import com.example.core.library.data.db.PlaylistSummary
 import com.example.core.library.data.db.ScanReportEntity
 import com.example.core.library.data.db.ScanReportItemEntity
+import com.example.core.library.data.db.SonoraDatabase
 import com.example.core.library.data.db.TagEntity
 import com.example.core.library.data.db.TrackEntity
+import com.example.core.library.data.prefs.AudioPreferences
+import com.example.core.library.data.prefs.CompanionPreferences
+import com.example.core.library.data.prefs.FolderFilterMode
+import com.example.core.library.data.prefs.HeadphoneBehavior
+import com.example.core.library.data.prefs.NavTab
+import com.example.core.library.data.prefs.SettingsRepository
 import com.example.core.library.data.prefs.SonoraSettings
+import com.example.core.library.scanner.DiscoveredFolder
 import com.example.core.library.scanner.LibraryScanWorker
 import com.example.core.library.search.ParsedSearchQuery
+import com.example.core.library.sorting.ListSortOption
+import com.example.core.library.sorting.SortListKeys
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 data class SearchUiState(
     val query: String = "",
@@ -44,13 +61,16 @@ data class SearchUiState(
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-class SonoraViewModel(
-    private val container: AppContainer,
-    private val appContext: Context
+@HiltViewModel
+class SonoraViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+    private val database: SonoraDatabase,
+    private val libraryRepo: LibraryRepository,
+    private val settingsRepo: SettingsRepository,
+    private val playerController: SonoraPlayerController
 ) : ViewModel() {
 
-    private val libraryRepo = container.libraryRepository
-    private val settingsRepo = container.settingsRepository
+    private val audioCapabilitiesDetector = AudioCapabilitiesDetector(appContext)
 
     val settings: StateFlow<SonoraSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, SonoraSettings())
@@ -64,10 +84,16 @@ class SonoraViewModel(
 
     val scanStatus: StateFlow<ScanStatus> = libraryRepo.scanStatus
 
-    val playbackState: StateFlow<PlaybackUiState> = container.playerController.state
+    val playbackState: StateFlow<PlaybackUiState> = playerController.state
 
     private val _albumArtAccent = MutableStateFlow<Color?>(null)
     val albumArtAccent: StateFlow<Color?> = _albumArtAccent.asStateFlow()
+
+    private val _discoveredFolders = MutableStateFlow<List<DiscoveredFolder>>(emptyList())
+    val discoveredFolders: StateFlow<List<DiscoveredFolder>> = _discoveredFolders.asStateFlow()
+
+    private val _isDiscoveringFolders = MutableStateFlow(false)
+    val isDiscoveringFolders: StateFlow<Boolean> = _isDiscoveringFolders.asStateFlow()
 
     val allTracks: StateFlow<List<TrackEntity>> = libraryRepo.allTracks
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -121,13 +147,21 @@ class SonoraViewModel(
     private val _audioCapabilities = MutableStateFlow<HardwareAudioCapabilities?>(null)
     val audioCapabilities: StateFlow<HardwareAudioCapabilities?> = _audioCapabilities.asStateFlow()
 
-    val hub: SonoraCompanionHub = SonoraCompanionHub(container, appContext, viewModelScope)
+    val hub: SonoraCompanionHub = SonoraCompanionHub(database, settingsRepo, appContext, viewModelScope)
+
+    val likedTracks: StateFlow<List<TrackEntity>> = combine(
+        allTracks,
+        hub.personalStates
+    ) { tracks, states ->
+        val favFps = states.filter { it.isFavorite }.mapTo(HashSet()) { it.fingerprint }
+        tracks.filter { it.fingerprint in favFps }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var searchJob: Job? = null
 
     init {
         refreshAudioCapabilities()
-        container.playerController.connect()
+        playerController.connect()
         hub.ensureDefaultMoods()
     }
 
@@ -135,77 +169,93 @@ class SonoraViewModel(
         _albumArtAccent.value = color
     }
 
+    fun refreshDiscoveredFolders() {
+        if (_isDiscoveringFolders.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isDiscoveringFolders.value = true
+            try {
+                _discoveredFolders.value = libraryRepo.discoverAudioFolders()
+            } finally {
+                _isDiscoveringFolders.value = false
+            }
+        }
+    }
+
     // Playback & queue delegation
     fun playFromList(tracks: List<TrackEntity>, startIndex: Int) {
-        container.playerController.playFromList(tracks, startIndex)
+        playerController.playFromList(tracks, startIndex)
     }
 
     fun playNext(track: TrackEntity) {
-        container.playerController.playNext(track)
+        playerController.playNext(track)
     }
 
     fun addToQueue(track: TrackEntity) {
-        container.playerController.addToQueue(track)
+        playerController.addToQueue(track)
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
-        container.playerController.moveQueueItem(fromIndex, toIndex)
+        playerController.moveQueueItem(fromIndex, toIndex)
     }
 
     fun removeQueueItem(index: Int) {
-        container.playerController.removeQueueItem(index)
+        playerController.removeQueueItem(index)
     }
 
     fun undoLastQueueChange() {
-        container.playerController.undoLastQueueChange()
+        playerController.undoLastQueueChange()
     }
 
     fun skipToQueueIndex(index: Int) {
-        container.playerController.skipToQueueIndex(index)
+        playerController.skipToQueueIndex(index)
     }
 
     fun togglePlayPause() {
-        container.playerController.togglePlayPause()
+        playerController.togglePlayPause()
     }
 
     fun seekTo(positionMs: Long) {
-        container.playerController.seekTo(positionMs)
+        playerController.seekTo(positionMs)
     }
 
     fun skipNext() {
-        container.playerController.skipNext()
+        playerController.skipNext()
     }
 
     fun skipPrevious() {
-        container.playerController.skipPrevious()
+        playerController.skipPrevious()
     }
 
     fun cycleShuffle() {
-        container.playerController.cycleShuffle()
+        playerController.cycleShuffle()
     }
 
     fun cycleRepeat() {
-        container.playerController.cycleRepeat()
+        playerController.cycleRepeat()
     }
 
     fun toggleCurrentFavorite() {
-        container.playerController.toggleCurrentFavorite()
+        playerController.toggleCurrentFavorite()
+    }
+
+    fun clearPlaybackError() {
+        playerController.clearPlaybackError()
     }
 
     fun startSleepTimer(minutes: Int, finishCurrentTrack: Boolean) {
-        container.playerController.startSleepTimer(minutes, finishCurrentTrack)
+        playerController.startSleepTimer(minutes, finishCurrentTrack)
     }
 
     fun extendSleepTimer() {
-        container.playerController.extendSleepTimer()
+        playerController.extendSleepTimer()
     }
 
     fun cancelSleepTimer() {
-        container.playerController.cancelSleepTimer()
+        playerController.cancelSleepTimer()
     }
 
     fun refreshAudioCapabilities() {
-        _audioCapabilities.value = container.audioCapabilitiesDetector.inspect()
+        _audioCapabilities.value = audioCapabilitiesDetector.inspect()
     }
 
     fun completeOnboarding() {
@@ -249,44 +299,56 @@ class SonoraViewModel(
         viewModelScope.launch { libraryRepo.deletePlaylist(id) }
     }
 
-    // Appearance / Theme Studio mutations
+    // Appearance mutations (Phase 3 & 10)
     fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { settingsRepo.updateThemeConfig { it.copy(themeMode = mode) } }
+        viewModelScope.launch { settingsRepo.setThemeMode(mode) }
     }
 
-    fun setDynamicColor(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.updateThemeConfig { it.copy(useDynamicColor = enabled) } }
+    fun setParticlesEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setParticlesEnabled(enabled) }
     }
 
-    fun setSeedPalette(palette: SeedPalette) {
-        viewModelScope.launch { settingsRepo.updateThemeConfig { it.copy(seedPalette = palette) } }
+    // Navigation tabs (Phase 5)
+    fun saveNavTabs(order: List<NavTab>, visibleIds: Set<String>) {
+        viewModelScope.launch { settingsRepo.saveNavTabs(order, visibleIds) }
     }
 
-    fun setCornerScale(scale: Float) {
-        viewModelScope.launch { settingsRepo.updateThemeConfig { it.copy(cornerScale = scale) } }
+    // Per-list sorting (Phase 7) — sorting Queue never restarts the current track
+    fun setSortForList(listKey: String, option: ListSortOption) {
+        viewModelScope.launch { settingsRepo.setSortForList(listKey, option) }
+        if (listKey == SortListKeys.QUEUE) {
+            playerController.sortQueuePreservingCurrent(option)
+        }
     }
 
-    fun setBlurStrength(dp: Float) {
-        viewModelScope.launch { settingsRepo.updateThemeConfig { it.copy(blurStrengthDp = dp) } }
+    // Folder mode & library filters (Phase 8)
+    fun setFolderMode(mode: FolderFilterMode) {
+        viewModelScope.launch {
+            settingsRepo.updateScanSettings { it.copy(folderMode = mode) }
+        }
     }
 
-    fun setAnimationSpeed(speed: Float) {
-        viewModelScope.launch { settingsRepo.updateThemeConfig { it.copy(animationSpeed = speed) } }
+    fun toggleSelectedFolder(path: String) {
+        viewModelScope.launch {
+            settingsRepo.updateScanSettings { current ->
+                val updated = if (path in current.selectedFolders) {
+                    current.selectedFolders - path
+                } else {
+                    current.selectedFolders + path
+                }
+                current.copy(selectedFolders = updated)
+            }
+        }
     }
 
-    fun setReduceMotion(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.updateThemeConfig { it.copy(reduceMotion = enabled) } }
+    fun setHideRecordings(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.updateScanSettings { it.copy(hideRecordings = enabled) } }
     }
 
-    fun setHapticsEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.updateThemeConfig { it.copy(hapticsEnabled = enabled) } }
+    fun setHideShortClips(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.updateScanSettings { it.copy(hideShortClips = enabled) } }
     }
 
-    fun resetAppearance() {
-        viewModelScope.launch { settingsRepo.resetAppearance() }
-    }
-
-    // Scanner rules mutations
     fun setRespectNoMedia(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.updateScanSettings { it.copy(respectNoMedia = enabled) } }
     }
@@ -299,41 +361,21 @@ class SonoraViewModel(
         viewModelScope.launch { settingsRepo.updateScanSettings { it.copy(minFileSizeKb = kb) } }
     }
 
-    fun addIncludedFolder(path: String) {
-        viewModelScope.launch {
-            settingsRepo.updateScanSettings { it.copy(includedFolders = it.includedFolders + path) }
-        }
-    }
-
-    fun removeIncludedFolder(path: String) {
-        viewModelScope.launch {
-            settingsRepo.updateScanSettings { it.copy(includedFolders = it.includedFolders - path) }
-        }
-    }
-
-    fun addExcludedFolder(path: String) {
-        viewModelScope.launch {
-            settingsRepo.updateScanSettings { it.copy(excludedFolders = it.excludedFolders + path) }
-        }
-    }
-
-    fun removeExcludedFolder(path: String) {
-        viewModelScope.launch {
-            settingsRepo.updateScanSettings { it.copy(excludedFolders = it.excludedFolders - path) }
-        }
-    }
-
     fun resetScanSettings() {
         viewModelScope.launch { settingsRepo.resetScanSettings() }
     }
 
-    // Audio & UI preferences
-    fun setAdvancedMode(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setAdvancedMode(enabled) }
-    }
-
+    // Playback preferences (Phase 10)
     fun setGaplessEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.updateAudioPreferences { it.copy(gaplessEnabled = enabled) } }
+    }
+
+    fun setResumeOnRestart(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.updateAudioPreferences { it.copy(resumeOnRestart = enabled) } }
+    }
+
+    fun setHeadphoneBehavior(behavior: HeadphoneBehavior) {
+        viewModelScope.launch { settingsRepo.updateAudioPreferences { it.copy(headphoneBehavior = behavior) } }
     }
 
     fun setCrossfadeMs(ms: Int) {
@@ -346,7 +388,7 @@ class SonoraViewModel(
 
     fun setUsbBitPerfect(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.updateAudioPreferences { it.copy(usbBitPerfectEnabled = enabled) } }
-        container.playerController.setBitPerfectMode(enabled)
+        playerController.setBitPerfectMode(enabled)
     }
 
     fun setPlaybackParams(speed: Float, pitchSemitones: Float, linkSpeedAndPitch: Boolean) {
@@ -355,53 +397,27 @@ class SonoraViewModel(
                 it.copy(speed = speed, pitchSemitones = pitchSemitones, linkSpeedAndPitch = linkSpeedAndPitch)
             }
         }
-        container.playerController.setPlaybackParams(speed, pitchSemitones, linkSpeedAndPitch)
+        playerController.setPlaybackParams(speed, pitchSemitones, linkSpeedAndPitch)
     }
 
-    fun updateAudioPreferences(transform: (com.example.core.library.data.prefs.AudioPreferences) -> com.example.core.library.data.prefs.AudioPreferences) {
+    fun updateAudioPreferences(transform: (AudioPreferences) -> AudioPreferences) {
         viewModelScope.launch { settingsRepo.updateAudioPreferences(transform) }
     }
 
-    fun updateThemeConfig(transform: (com.example.core.designsystem.ThemeConfig) -> com.example.core.designsystem.ThemeConfig) {
+    fun updateThemeConfig(transform: (ThemeConfig) -> ThemeConfig) {
         viewModelScope.launch { settingsRepo.updateThemeConfig(transform) }
     }
 
-    fun updateCompanion(transform: (com.example.core.library.data.prefs.CompanionPreferences) -> com.example.core.library.data.prefs.CompanionPreferences) {
+    fun updateCompanion(transform: (CompanionPreferences) -> CompanionPreferences) {
         viewModelScope.launch { settingsRepo.updateCompanion(transform) }
     }
 
-    fun resumeTrackIfPresent(track: TrackEntity, lastPosMs: Long) {
-        container.playerController.resumeLastPositionIfPresent(track, lastPosMs)
-    }
-
     fun resetAudioPreferences() {
-        viewModelScope.launch { settingsRepo.resetAudioPreferences() }
-        hub.updateDspConfig { com.example.core.audio.dsp.DspConfig() }
-        container.playerController.setPlaybackParams(1f, 0f, false)
-        container.playerController.setBitPerfectMode(false)
-    }
-
-    fun setLibraryViewMode(mode: String) {
-        viewModelScope.launch { settingsRepo.setLibraryViewMode(mode) }
-    }
-
-    fun setLibrarySortField(field: String) {
-        viewModelScope.launch { settingsRepo.setLibrarySortField(field) }
-    }
-
-    fun setSortForTab(tabKey: String, sortField: String) {
         viewModelScope.launch {
-            settingsRepo.updateCompanion { it.copy(sortByTab = it.sortByTab + (tabKey to sortField)) }
+            settingsRepo.updateAudioPreferences { AudioPreferences() }
         }
-    }
-
-    class Factory(
-        private val container: AppContainer,
-        private val context: Context
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SonoraViewModel(container, context.applicationContext) as T
-        }
+        hub.updateDspConfig { DspConfig() }
+        playerController.setPlaybackParams(1f, 0f, false)
+        playerController.setBitPerfectMode(false)
     }
 }

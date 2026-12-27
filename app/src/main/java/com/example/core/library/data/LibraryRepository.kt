@@ -71,6 +71,8 @@ class LibraryRepository(
     fun observePersonalState(fingerprint: String): Flow<TrackPersonalStateEntity?> =
         personalDao.observeState(fingerprint)
 
+    suspend fun discoverAudioFolders() = scanner.discoverAudioFolders()
+
     suspend fun runIncrementalScan(
         onProgress: (ScanProgress) -> Unit = {}
     ): ScanReportEntity = withContext(Dispatchers.IO) {

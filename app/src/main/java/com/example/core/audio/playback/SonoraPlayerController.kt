@@ -4,14 +4,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
 import androidx.core.content.ContextCompat
-import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.example.core.library.data.db.SonoraDatabase
 import com.example.core.library.data.db.TrackEntity
 import com.example.core.library.data.db.TrackPersonalStateEntity
-import com.example.core.library.data.db.SonoraDatabase
+import com.example.core.library.sorting.ListSortOption
+import com.example.core.library.sorting.SonoraSorter
+import com.example.core.library.sorting.SortField
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -36,7 +40,8 @@ data class PlaybackUiState(
     val repeatMode: SonoraRepeatMode = SonoraRepeatMode.OFF,
     val isCurrentFavorite: Boolean = false,
     val sleepTimer: SleepTimerState = SleepTimerState(),
-    val canUndoQueue: Boolean = false
+    val canUndoQueue: Boolean = false,
+    val playbackError: String? = null
 ) {
     val currentItem: QueueItem?
         get() = queue.getOrNull(currentIndex)
@@ -44,6 +49,8 @@ data class PlaybackUiState(
 
 /**
  * UI-facing playback controller connected to [SonoraPlaybackService] via Media3 [MediaController].
+ * Uses atomic [MutableStateFlow.update], rebuilds queue snapshots only on timeline changes,
+ * and sorts the live queue without ever restarting the active track.
  */
 class SonoraPlayerController(
     private val context: Context,
@@ -56,6 +63,8 @@ class SonoraPlayerController(
     private var undoSnapshot: QueueSnapshot? = null
     private var smartShuffleActive: Boolean = false
     private var pendingPlayRequest: Pair<List<TrackEntity>, Int>? = null
+    private var lastSyncedQueueCount: Int = -1
+    private var lastFavoriteFp: String = ""
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -69,7 +78,7 @@ class SonoraPlayerController(
                 runCatching { future.get() }.getOrNull()?.let { mc ->
                     controller = mc
                     mc.addListener(playerListener)
-                    syncFromController()
+                    syncFromController(rebuildQueue = true)
                     startPositionLoop()
                     startSleepPollLoop()
                     pendingPlayRequest?.let { (tracks, idx) ->
@@ -90,26 +99,47 @@ class SonoraPlayerController(
         controller = null
     }
 
+    fun clearPlaybackError() {
+        _state.update { it.copy(playbackError = null) }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
-            syncFromController()
+            val timelineChanged = events.contains(Player.EVENT_TIMELINE_CHANGED)
+            syncFromController(rebuildQueue = timelineChanged)
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-            syncFromController()
+            syncFromController(rebuildQueue = true)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            _state.value = _state.value.copy(isPlaying = isPlaying)
+            _state.update { it.copy(isPlaying = isPlaying, playbackError = if (isPlaying) null else it.playbackError) }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val msg = when (error.errorCode) {
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Audio file not found or moved."
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "Unsupported or corrupt audio file."
+                else -> error.localizedMessage ?: "Couldn't play this track."
+            }
+            _state.update { it.copy(playbackError = msg) }
         }
     }
 
-    private fun syncFromController() {
+    private fun syncFromController(rebuildQueue: Boolean = false) {
         val mc = controller ?: return
-        val items = buildList {
-            for (i in 0 until mc.mediaItemCount) {
-                mc.getMediaItemAt(i).toQueueItemOrNull(i)?.let(this::add)
+        val shouldRebuild = rebuildQueue || mc.mediaItemCount != lastSyncedQueueCount
+        val items = if (shouldRebuild) {
+            lastSyncedQueueCount = mc.mediaItemCount
+            buildList(mc.mediaItemCount) {
+                for (i in 0 until mc.mediaItemCount) {
+                    mc.getMediaItemAt(i).toQueueItemOrNull(i)?.let(this::add)
+                }
             }
+        } else {
+            _state.value.queue
         }
         val idx = mc.currentMediaItemIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
         val dur = mc.duration.takeIf { it > 0L } ?: items.getOrNull(idx)?.durationMs ?: 0L
@@ -124,29 +154,37 @@ class SonoraPlayerController(
             else -> SonoraRepeatMode.OFF
         }
         val activeFp = items.getOrNull(idx)?.fingerprint.orEmpty()
-        _state.value = _state.value.copy(
-            isConnected = true,
-            queue = items,
-            currentIndex = idx,
-            isPlaying = mc.isPlaying,
-            isBuffering = mc.playbackState == Player.STATE_BUFFERING,
-            positionMs = mc.currentPosition.coerceAtLeast(0L),
-            durationMs = dur,
-            shuffleMode = shuffle,
-            repeatMode = repeat,
-            canUndoQueue = undoSnapshot != null
-        )
-        refreshFavorite(activeFp)
+        _state.update {
+            it.copy(
+                isConnected = true,
+                queue = items,
+                currentIndex = idx,
+                isPlaying = mc.isPlaying,
+                isBuffering = mc.playbackState == Player.STATE_BUFFERING,
+                positionMs = mc.currentPosition.coerceAtLeast(0L),
+                durationMs = dur,
+                shuffleMode = shuffle,
+                repeatMode = repeat,
+                canUndoQueue = undoSnapshot != null
+            )
+        }
+        if (activeFp != lastFavoriteFp) {
+            lastFavoriteFp = activeFp
+            refreshFavorite(activeFp)
+        }
     }
 
     private fun refreshFavorite(fingerprint: String) {
         if (fingerprint.isBlank()) {
-            _state.value = _state.value.copy(isCurrentFavorite = false)
+            _state.update { it.copy(isCurrentFavorite = false) }
             return
         }
         scope.launch(Dispatchers.IO) {
             val fav = database.personalStateDao().observeState(fingerprint).first()?.isFavorite ?: false
-            _state.value = _state.value.copy(isCurrentFavorite = fav)
+            _state.update { state ->
+                if (state.currentItem?.fingerprint == fingerprint) state.copy(isCurrentFavorite = fav)
+                else state
+            }
         }
     }
 
@@ -156,11 +194,9 @@ class SonoraPlayerController(
             while (isActive) {
                 val mc = controller
                 if (mc != null && mc.isPlaying) {
+                    val pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.takeIf { it > 0L } ?: _state.value.durationMs
-                    _state.value = _state.value.copy(
-                        positionMs = mc.currentPosition.coerceAtLeast(0L),
-                        durationMs = dur
-                    )
+                    _state.update { it.copy(positionMs = pos, durationMs = dur) }
                 }
                 delay(250L)
             }
@@ -175,9 +211,7 @@ class SonoraPlayerController(
                 if (mc != null && _state.value.sleepTimer.isActive) {
                     val future = mc.sendCustomCommand(SonoraSessionCommands.CMD_GET_SLEEP, Bundle.EMPTY)
                     future.addListener(
-                        {
-                            runCatching { future.get().extras }.getOrNull()?.let { applySleepBundle(it) }
-                        },
+                        { runCatching { future.get().extras }.getOrNull()?.let(::applySleepBundle) },
                         ContextCompat.getMainExecutor(context)
                     )
                 }
@@ -187,15 +221,17 @@ class SonoraPlayerController(
     }
 
     private fun applySleepBundle(bundle: Bundle) {
-        _state.value = _state.value.copy(
-            sleepTimer = SleepTimerState(
-                isActive = bundle.getBoolean(SonoraSessionCommands.EXTRA_SLEEP_ACTIVE, false),
-                remainingMs = bundle.getLong(SonoraSessionCommands.EXTRA_SLEEP_REMAINING_MS, 0L),
-                totalDurationMs = bundle.getLong(SonoraSessionCommands.EXTRA_SLEEP_TOTAL_MS, 0L),
-                finishCurrentTrack = bundle.getBoolean(SonoraSessionCommands.EXTRA_SLEEP_FINISH_TRACK, false),
-                waitingForTrackEnd = bundle.getBoolean(SonoraSessionCommands.EXTRA_SLEEP_WAITING, false)
+        _state.update {
+            it.copy(
+                sleepTimer = SleepTimerState(
+                    isActive = bundle.getBoolean(SonoraSessionCommands.EXTRA_SLEEP_ACTIVE, false),
+                    remainingMs = bundle.getLong(SonoraSessionCommands.EXTRA_SLEEP_REMAINING_MS, 0L),
+                    totalDurationMs = bundle.getLong(SonoraSessionCommands.EXTRA_SLEEP_TOTAL_MS, 0L),
+                    finishCurrentTrack = bundle.getBoolean(SonoraSessionCommands.EXTRA_SLEEP_FINISH_TRACK, false),
+                    waitingForTrackEnd = bundle.getBoolean(SonoraSessionCommands.EXTRA_SLEEP_WAITING, false)
+                )
             )
-        )
+        }
     }
 
     fun playFromList(tracks: List<TrackEntity>, startIndex: Int) {
@@ -211,11 +247,12 @@ class SonoraPlayerController(
             QueueOperations.buildSmartShuffleOrder(queueItems, safeStart)
         } else queueItems
         val finalStart = if (smartShuffleActive) 0 else safeStart
+        _state.update { it.copy(playbackError = null) }
         mc.setMediaItems(finalQueue.map(QueueItem::toMediaItem), finalStart, 0L)
         mc.prepare()
         mc.play()
         undoSnapshot = null
-        syncFromController()
+        syncFromController(rebuildQueue = true)
     }
 
     fun playNext(track: TrackEntity) {
@@ -226,14 +263,14 @@ class SonoraPlayerController(
             mc.setMediaItems(listOf(newItem.toMediaItem()), 0, 0L)
             mc.prepare()
             mc.play()
-            syncFromController()
+            syncFromController(rebuildQueue = true)
             return
         }
         val res = QueueOperations.playNext(current, mc.currentMediaItemIndex, newItem)
         undoSnapshot = res.undoSnapshot
         val insertIdx = (mc.currentMediaItemIndex + 1).coerceAtMost(mc.mediaItemCount)
         mc.addMediaItem(insertIdx, newItem.toMediaItem())
-        syncFromController()
+        syncFromController(rebuildQueue = true)
     }
 
     fun addToQueue(track: TrackEntity) {
@@ -244,13 +281,13 @@ class SonoraPlayerController(
             mc.setMediaItems(listOf(newItem.toMediaItem()), 0, 0L)
             mc.prepare()
             mc.play()
-            syncFromController()
+            syncFromController(rebuildQueue = true)
             return
         }
         val res = QueueOperations.addToQueue(current, mc.currentMediaItemIndex, newItem)
         undoSnapshot = res.undoSnapshot
         mc.addMediaItem(newItem.toMediaItem())
-        syncFromController()
+        syncFromController(rebuildQueue = true)
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -260,7 +297,7 @@ class SonoraPlayerController(
         if (res.undoSnapshot == null) return
         undoSnapshot = res.undoSnapshot
         mc.moveMediaItem(fromIndex, toIndex)
-        syncFromController()
+        syncFromController(rebuildQueue = true)
     }
 
     fun removeQueueItem(index: Int) {
@@ -270,28 +307,81 @@ class SonoraPlayerController(
         if (res.undoSnapshot == null) return
         undoSnapshot = res.undoSnapshot
         mc.removeMediaItem(index)
-        syncFromController()
+        syncFromController(rebuildQueue = true)
+    }
+
+    /**
+     * Sorts the queue according to [option] WITHOUT touching or restarting the currently playing item.
+     * Removes only indices before and after the active index, then inserts the sorted slices around it.
+     */
+    fun sortQueuePreservingCurrent(option: ListSortOption) {
+        if (option.field == SortField.CUSTOM) return
+        val mc = controller ?: return
+        val current = _state.value.queue
+        if (current.size <= 1) return
+
+        val curIdx = mc.currentMediaItemIndex.coerceIn(0, current.lastIndex)
+        val activeItem = current[curIdx]
+        val sorted = SonoraSorter.sortQueueItems(current, option)
+        val newActiveIdx = sorted.indexOfFirst { it.instanceId == activeItem.instanceId }
+        if (newActiveIdx < 0) return
+
+        undoSnapshot = QueueSnapshot(current, curIdx)
+        val before = sorted.subList(0, newActiveIdx).map(QueueItem::toMediaItem)
+        val after = sorted.subList(newActiveIdx + 1, sorted.size).map(QueueItem::toMediaItem)
+
+        // Remove strictly outside currentIndex so ExoPlayer preserves the active MediaPeriod seamlessly
+        if (curIdx > 0) {
+            mc.removeMediaItems(0, curIdx)
+        }
+        // Active item is now guaranteed to be at index 0
+        if (mc.mediaItemCount > 1) {
+            mc.removeMediaItems(1, mc.mediaItemCount)
+        }
+        if (before.isNotEmpty()) {
+            mc.addMediaItems(0, before)
+        }
+        if (after.isNotEmpty()) {
+            mc.addMediaItems(before.size + 1, after)
+        }
+        syncFromController(rebuildQueue = true)
     }
 
     fun undoLastQueueChange() {
         val mc = controller ?: return
         val snap = undoSnapshot ?: return
         undoSnapshot = null
-        val wasPlaying = mc.isPlaying
-        val pos = mc.currentPosition.coerceAtLeast(0L)
-        mc.setMediaItems(
-            snap.items.map(QueueItem::toMediaItem),
-            snap.currentIndex.coerceIn(0, (snap.items.size - 1).coerceAtLeast(0)),
-            pos
-        )
-        mc.prepare()
-        if (wasPlaying) mc.play()
-        syncFromController()
+        val curItem = _state.value.currentItem
+        val targetIdx = curItem?.let { active ->
+            snap.items.indexOfFirst { it.instanceId == active.instanceId }
+        }?.takeIf { it >= 0 }
+
+        if (targetIdx != null && curItem != null && mc.mediaItemCount > 0) {
+            val activeIdx = mc.currentMediaItemIndex.coerceIn(0, mc.mediaItemCount - 1)
+            val before = snap.items.subList(0, targetIdx).map(QueueItem::toMediaItem)
+            val after = snap.items.subList(targetIdx + 1, snap.items.size).map(QueueItem::toMediaItem)
+            if (activeIdx > 0) mc.removeMediaItems(0, activeIdx)
+            if (mc.mediaItemCount > 1) mc.removeMediaItems(1, mc.mediaItemCount)
+            if (before.isNotEmpty()) mc.addMediaItems(0, before)
+            if (after.isNotEmpty()) mc.addMediaItems(before.size + 1, after)
+        } else {
+            val wasPlaying = mc.isPlaying
+            val pos = mc.currentPosition.coerceAtLeast(0L)
+            mc.setMediaItems(
+                snap.items.map(QueueItem::toMediaItem),
+                snap.currentIndex.coerceIn(0, (snap.items.size - 1).coerceAtLeast(0)),
+                pos
+            )
+            mc.prepare()
+            if (wasPlaying) mc.play()
+        }
+        syncFromController(rebuildQueue = true)
     }
 
     fun skipToQueueIndex(index: Int) {
         val mc = controller ?: return
         if (index !in 0 until mc.mediaItemCount) return
+        _state.update { it.copy(playbackError = null) }
         mc.seekTo(index, 0L)
         mc.prepare()
         mc.play()
@@ -313,7 +403,7 @@ class SonoraPlayerController(
         val mc = controller ?: return
         val clamped = positionMs.coerceIn(0L, _state.value.durationMs.coerceAtLeast(0L))
         mc.seekTo(clamped)
-        _state.value = _state.value.copy(positionMs = clamped)
+        _state.update { it.copy(positionMs = clamped) }
     }
 
     fun skipNext() {
@@ -348,16 +438,16 @@ class SonoraPlayerController(
                 mc.shuffleModeEnabled = false
                 val current = _state.value.queue
                 if (current.size > 2) {
-                    val reordered = QueueOperations.buildSmartShuffleOrder(current, mc.currentMediaItemIndex)
-                    val pos = mc.currentPosition.coerceAtLeast(0L)
-                    val playing = mc.isPlaying
-                    mc.setMediaItems(reordered.map(QueueItem::toMediaItem), 0, pos)
-                    mc.prepare()
-                    if (playing) mc.play()
+                    val curIdx = mc.currentMediaItemIndex.coerceIn(0, current.lastIndex)
+                    val reordered = QueueOperations.buildSmartShuffleOrder(current, curIdx)
+                    // Keep active item (at reordered[0]) playing uninterrupted!
+                    if (curIdx > 0) mc.removeMediaItems(0, curIdx)
+                    if (mc.mediaItemCount > 1) mc.removeMediaItems(1, mc.mediaItemCount)
+                    mc.addMediaItems(1, reordered.drop(1).map(QueueItem::toMediaItem))
                 }
             }
         }
-        syncFromController()
+        syncFromController(rebuildQueue = true)
     }
 
     fun cycleRepeat() {
@@ -367,7 +457,7 @@ class SonoraPlayerController(
             SonoraRepeatMode.ALL -> Player.REPEAT_MODE_ALL
             SonoraRepeatMode.ONE -> Player.REPEAT_MODE_ONE
         }
-        syncFromController()
+        syncFromController(rebuildQueue = false)
     }
 
     fun toggleCurrentFavorite() {
@@ -376,13 +466,17 @@ class SonoraPlayerController(
         val mc = controller
         if (mc != null) {
             mc.sendCustomCommand(SonoraSessionCommands.CMD_FAVORITE, Bundle.EMPTY)
-            _state.value = _state.value.copy(isCurrentFavorite = !_state.value.isCurrentFavorite)
+            _state.update { it.copy(isCurrentFavorite = !it.isCurrentFavorite) }
         } else {
             scope.launch(Dispatchers.IO) {
                 val dao = database.personalStateDao()
                 val existing = dao.observeState(fp).first() ?: TrackPersonalStateEntity(fingerprint = fp)
-                dao.upsert(existing.copy(isFavorite = !existing.isFavorite))
-                _state.value = _state.value.copy(isCurrentFavorite = !existing.isFavorite)
+                val nextFav = !existing.isFavorite
+                dao.upsert(existing.copy(isFavorite = nextFav))
+                _state.update { state ->
+                    if (state.currentItem?.fingerprint == fp) state.copy(isCurrentFavorite = nextFav)
+                    else state
+                }
             }
         }
     }
@@ -436,15 +530,13 @@ class SonoraPlayerController(
         mc.sendCustomCommand(SonoraSessionCommands.CMD_SET_BIT_PERFECT, args)
     }
 
-    fun seekToMs(positionMs: Long) = seekTo(positionMs)
-
     fun resumeLastPositionIfPresent(track: TrackEntity, lastPosMs: Long) {
         val mc = controller ?: return
         if (lastPosMs > 2_000L && lastPosMs < (track.durationMs - 3_000L)) {
             mc.setMediaItems(listOf(QueueItem.fromTrack(track).toMediaItem()), 0, lastPosMs)
             mc.prepare()
             mc.play()
-            syncFromController()
+            syncFromController(rebuildQueue = true)
         } else {
             playFromList(listOf(track), 0)
         }

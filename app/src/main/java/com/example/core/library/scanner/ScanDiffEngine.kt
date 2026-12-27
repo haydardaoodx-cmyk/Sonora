@@ -68,30 +68,50 @@ object ScanDiffEngine {
             if (blockedByNoMedia) return FilterOutcome.SKIPPED_NOMEDIA
         }
 
-        // 2. Check excluded folders
-        val isExcluded = settings.excludedFolders.any { ex ->
+        // 2. Check Inclusive / Exclusive folder mode
+        val excluded = settings.effectiveExcludedFolders()
+        val isExcluded = excluded.any { ex ->
             val exNorm = normalizePath(ex)
             exNorm.isNotEmpty() && (folderNorm == exNorm || folderNorm.startsWith("$exNorm/"))
         }
         if (isExcluded) return FilterOutcome.SKIPPED_THRESHOLD
 
-        // 3. Check included folders (if non-empty, only allow matching subtrees)
-        if (settings.includedFolders.isNotEmpty()) {
-            val isIncluded = settings.includedFolders.any { inc ->
+        val included = settings.effectiveIncludedFolders()
+        if (included.isNotEmpty()) {
+            val isIncluded = included.any { inc ->
                 val incNorm = normalizePath(inc)
                 incNorm.isNotEmpty() && (folderNorm == incNorm || folderNorm.startsWith("$incNorm/"))
             }
             if (!isIncluded) return FilterOutcome.SKIPPED_THRESHOLD
         }
 
-        // 4. Duration and file size thresholds
-        val minDurMs = settings.minDurationSeconds * 1000L
-        val minBytes = settings.minFileSizeKb * 1024L
-        if (record.durationMs < minDurMs || record.sizeBytes < minBytes) {
+        // 3. Hide recordings, voice notes, call recordings, WhatsApp audio, ringtones
+        if (settings.hideRecordings && isRecordingPathOrName(folderNorm, record.displayName.lowercase())) {
             return FilterOutcome.SKIPPED_THRESHOLD
         }
 
+        // 4. Short clips & file size thresholds
+        if (settings.hideShortClips) {
+            val minDurMs = settings.minDurationSeconds * 1000L
+            val minBytes = settings.minFileSizeKb * 1024L
+            if (record.durationMs < minDurMs || record.sizeBytes < minBytes) {
+                return FilterOutcome.SKIPPED_THRESHOLD
+            }
+        }
+
         return FilterOutcome.INCLUDED
+    }
+
+    internal fun isRecordingPathOrName(normalizedFolder: String, lowerDisplayName: String): Boolean {
+        val folderKeywords = listOf(
+            "recordings", "voice recorder", "voicerecorder", "voice notes", "voicenotes",
+            "call recordings", "callrecordings", "call_rec", "whatsapp audio", "whatsapp voice",
+            "telegram audio", "notifications", "ringtones", "alarms", "podcasts/recorded",
+            "soundrecorder", "sound recorder"
+        )
+        if (folderKeywords.any { normalizedFolder.contains(it) }) return true
+        val filePrefixes = listOf("ptt-", "aud-", "rec_", "call_", "voice_", "recording_")
+        return filePrefixes.any { lowerDisplayName.startsWith(it) }
     }
 
     fun computeDiff(

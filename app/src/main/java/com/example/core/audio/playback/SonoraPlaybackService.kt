@@ -10,7 +10,6 @@ import android.media.AudioMixerAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -19,13 +18,12 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -34,7 +32,6 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.example.MainActivity
 import com.example.R
-import com.example.SonoraApplication
 import com.example.core.audio.dsp.DspConfig
 import com.example.core.audio.dsp.SonoraDspAudioProcessor
 import com.example.core.audio.dsp.SonoraDspRuntime
@@ -44,12 +41,16 @@ import com.example.core.companion.SonoraWidgetProvider
 import com.example.core.library.data.db.PlayEventEntity
 import com.example.core.library.data.db.PlaybackSnapshotEntity
 import com.example.core.library.data.db.ScrobbleQueueEntity
-import com.example.core.library.data.db.TrackEntity
+import com.example.core.library.data.db.SonoraDatabase
 import com.example.core.library.data.db.TrackPersonalStateEntity
+import com.example.core.library.data.prefs.HeadphoneBehavior
+import com.example.core.library.data.prefs.SettingsRepository
 import com.example.core.ui.AlbumArtResolver
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,11 +60,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
 import kotlin.math.pow
 
-/**
- * Custom session commands shared between [SonoraPlaybackService] and [SonoraPlayerController].
- */
 object SonoraSessionCommands {
     const val ACTION_TOGGLE_FAVORITE = "com.aistudio.sonora.ACTION_TOGGLE_FAVORITE"
     const val ACTION_CYCLE_SHUFFLE = "com.aistudio.sonora.ACTION_CYCLE_SHUFFLE"
@@ -96,6 +96,9 @@ object SonoraSessionCommands {
     const val EXTRA_ALBUM_ID = "album_id"
     const val EXTRA_SAMPLE_RATE = "sample_rate"
     const val EXTRA_BITRATE = "bitrate"
+    const val EXTRA_YEAR = "year"
+    const val EXTRA_DATE_ADDED = "date_added"
+    const val EXTRA_LAST_MODIFIED = "last_modified"
 
     val CMD_FAVORITE = SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY)
     val CMD_SHUFFLE = SessionCommand(ACTION_CYCLE_SHUFFLE, Bundle.EMPTY)
@@ -108,6 +111,8 @@ object SonoraSessionCommands {
 }
 
 fun QueueItem.toMediaItem(): MediaItem {
+    val safeUri = contentUri.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        ?: Uri.EMPTY
     val artworkUri = AlbumArtResolver.mediaStoreAlbumArtUri(albumId)
     val extras = Bundle().apply {
         putLong(SonoraSessionCommands.EXTRA_INSTANCE_ID, instanceId)
@@ -119,9 +124,12 @@ fun QueueItem.toMediaItem(): MediaItem {
         albumId?.let { putLong(SonoraSessionCommands.EXTRA_ALBUM_ID, it) }
         sampleRateHz?.let { putInt(SonoraSessionCommands.EXTRA_SAMPLE_RATE, it) }
         bitrateKbps?.let { putInt(SonoraSessionCommands.EXTRA_BITRATE, it) }
+        year?.let { putInt(SonoraSessionCommands.EXTRA_YEAR, it) }
+        putLong(SonoraSessionCommands.EXTRA_DATE_ADDED, dateAddedEpochSec)
+        putLong(SonoraSessionCommands.EXTRA_LAST_MODIFIED, lastModifiedMs)
     }
     val metadata = MediaMetadata.Builder()
-        .setTitle(title)
+        .setTitle(title.ifBlank { "Track" })
         .setArtist(artist.ifBlank { null })
         .setAlbumTitle(album.ifBlank { null })
         .setArtworkUri(artworkUri)
@@ -132,7 +140,7 @@ fun QueueItem.toMediaItem(): MediaItem {
 
     return MediaItem.Builder()
         .setMediaId("$instanceId:$trackId")
-        .setUri(Uri.parse(contentUri))
+        .setUri(safeUri)
         .setMediaMetadata(metadata)
         .build()
 }
@@ -155,6 +163,9 @@ fun MediaItem.toQueueItemOrNull(fallbackIndex: Int = 0): QueueItem? {
     val bitrate = if (extras != null && extras.containsKey(SonoraSessionCommands.EXTRA_BITRATE)) {
         extras.getInt(SonoraSessionCommands.EXTRA_BITRATE)
     } else null
+    val year = if (extras != null && extras.containsKey(SonoraSessionCommands.EXTRA_YEAR)) {
+        extras.getInt(SonoraSessionCommands.EXTRA_YEAR).takeIf { it > 0 }
+    } else null
 
     return QueueItem(
         instanceId = instanceId,
@@ -169,31 +180,40 @@ fun MediaItem.toQueueItemOrNull(fallbackIndex: Int = 0): QueueItem? {
         formatExtension = extras?.getString(SonoraSessionCommands.EXTRA_FORMAT).orEmpty(),
         durationMs = extras?.getLong(SonoraSessionCommands.EXTRA_DURATION_MS, 0L) ?: 0L,
         sampleRateHz = sampleRate,
-        bitrateKbps = bitrate
+        bitrateKbps = bitrate,
+        year = year,
+        dateAddedEpochSec = extras?.getLong(SonoraSessionCommands.EXTRA_DATE_ADDED, 0L) ?: 0L,
+        lastModifiedMs = extras?.getLong(SonoraSessionCommands.EXTRA_LAST_MODIFIED, 0L) ?: 0L
     )
 }
 
 /**
- * Background Media3 [MediaLibraryService] hosting ExoPlayer with Sonora's real-time
- * 32-bit float [SonoraDspAudioProcessor], Android 14+ USB bit-perfect mixer routing,
- * persistent queue recovery, Sleep Timer fade-out, Android Auto browse tree,
- * play-event statistics logging, offline scrobble queuing, and widget/automation control.
+ * Background Media3 [MediaLibraryService] (extends [MediaSessionService]) hosting ExoPlayer
+ * on the main thread with async DB operations (zero runBlocking), infinite-error-loop guard,
+ * debounced snapshot/queue persistence for 10,000+ track libraries, audio focus,
+ * headphone unplug handling, and safe widget updates.
  */
 @OptIn(UnstableApi::class)
+@AndroidEntryPoint
 class SonoraPlaybackService : MediaLibraryService() {
+
+    @Inject lateinit var database: SonoraDatabase
+    @Inject lateinit var settingsRepository: SettingsRepository
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaLibrarySession
-    private var persistJob: Job? = null
+    private var snapshotLoopJob: Job? = null
+    private var queuePersistJob: Job? = null
     private var sleepJob: Job? = null
     private var alarmFadeJob: Job? = null
     private var currentFavorite: Boolean = false
     private var sleepTimerState: SleepTimerState = SleepTimerState()
     private var activeTrackStartedAtMs: Long = 0L
     private var activeTrackItem: QueueItem? = null
-
-    private val appContainer by lazy { (application as SonoraApplication).container }
+    private var consecutiveErrorCount: Int = 0
+    private var isQueueDirty: Boolean = false
+    private var userInitiatedPlayback: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -239,20 +259,30 @@ class SonoraPlaybackService : MediaLibraryService() {
             .build()
 
         loadPersistedAudioSettings()
-        restorePersistedQueue()
+        restorePersistedQueueIfEnabled()
+        observeHeadphoneSetting()
         startPeriodicSnapshotJob()
     }
 
+    private fun observeHeadphoneSetting() {
+        serviceScope.launch {
+            settingsRepository.settingsFlow.collect { settings ->
+                val pauseOnUnplug = settings.audioPreferences.headphoneBehavior == HeadphoneBehavior.PAUSE_ON_UNPLUG
+                player.setHandleAudioBecomingNoisy(pauseOnUnplug)
+            }
+        }
+    }
+
     private fun loadPersistedAudioSettings() {
-        serviceScope.launch(Dispatchers.IO) {
-            val prefs = appContainer.settingsRepository.settingsFlow.first().audioPreferences
+        serviceScope.launch {
+            val prefs = withContext(Dispatchers.IO) {
+                settingsRepository.settingsFlow.first().audioPreferences
+            }
             if (prefs.dspStateJson.isNotBlank()) {
                 SonoraDspRuntime.updateConfig(DspConfig.fromJson(prefs.dspStateJson))
             }
-            serviceScope.launch(Dispatchers.Main.immediate) {
-                applyPlaybackParams(prefs.speed, prefs.pitchSemitones, prefs.linkSpeedAndPitch)
-                applyBitPerfectMode(prefs.usbBitPerfectEnabled)
-            }
+            applyPlaybackParams(prefs.speed, prefs.pitchSemitones, prefs.linkSpeedAndPitch)
+            applyBitPerfectMode(prefs.usbBitPerfectEnabled)
         }
     }
 
@@ -260,14 +290,17 @@ class SonoraPlaybackService : MediaLibraryService() {
         when (intent?.action) {
             SonoraControlActions.ACTION_PLAY -> {
                 if (player.mediaItemCount > 0) {
+                    userInitiatedPlayback = true
                     player.prepare()
                     player.play()
                 }
             }
             SonoraControlActions.ACTION_PAUSE -> player.pause()
             SonoraControlActions.ACTION_TOGGLE -> {
-                if (player.isPlaying) player.pause()
-                else if (player.mediaItemCount > 0) {
+                if (player.isPlaying) {
+                    player.pause()
+                } else if (player.mediaItemCount > 0) {
+                    userInitiatedPlayback = true
                     player.prepare()
                     player.play()
                 }
@@ -291,27 +324,28 @@ class SonoraPlaybackService : MediaLibraryService() {
     }
 
     private fun triggerAlarmPlayback(playlistId: Long, fadeSec: Int) {
-        serviceScope.launch(Dispatchers.IO) {
-            val tracks = if (playlistId > 0L) {
-                val refs = appContainer.database.phaseDao().getPlaylistTracksSnapshot(playlistId)
-                val all = appContainer.database.trackDao().getActiveTracksSnapshot().associateBy { it.fingerprint }
-                refs.mapNotNull { all[it.fingerprint] }
-            } else {
-                appContainer.database.trackDao().getActiveTracksSnapshot().take(25)
+        serviceScope.launch {
+            val tracks = withContext(Dispatchers.IO) {
+                if (playlistId > 0L) {
+                    val refs = database.phaseDao().getPlaylistTracksSnapshot(playlistId)
+                    val all = database.trackDao().getActiveTracksSnapshot().associateBy { it.fingerprint }
+                    refs.mapNotNull { all[it.fingerprint] }
+                } else {
+                    database.trackDao().getActiveTracksSnapshot().take(25)
+                }
             }
             if (tracks.isEmpty()) return@launch
-            serviceScope.launch(Dispatchers.Main.immediate) {
-                player.setMediaItems(tracks.map { QueueItem.fromTrack(it).toMediaItem() }, 0, 0L)
-                player.volume = 0.05f
-                player.prepare()
-                player.play()
-                alarmFadeJob?.cancel()
-                val steps = fadeSec.coerceIn(5, 120) * 2
-                alarmFadeJob = serviceScope.launch {
-                    for (i in 1..steps) {
-                        delay(500L)
-                        player.volume = (0.05f + 0.95f * (i.toFloat() / steps)).coerceIn(0.05f, 1f)
-                    }
+            userInitiatedPlayback = true
+            player.setMediaItems(tracks.map { QueueItem.fromTrack(it).toMediaItem() }, 0, 0L)
+            player.volume = 0.05f
+            player.prepare()
+            player.play()
+            alarmFadeJob?.cancel()
+            val steps = fadeSec.coerceIn(5, 120) * 2
+            alarmFadeJob = serviceScope.launch {
+                for (i in 1..steps) {
+                    delay(500L)
+                    player.volume = (0.05f + 0.95f * (i.toFloat() / steps)).coerceIn(0.05f, 1f)
                 }
             }
         }
@@ -333,31 +367,22 @@ class SonoraPlaybackService : MediaLibraryService() {
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val audioManager = getSystemService(AudioManager::class.java) ?: run {
-                SonoraDspRuntime.bitPerfectBypassActive = false
-                return
-            }
-            val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                .firstOrNull {
-                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                }
-            if (usbOut == null) {
-                SonoraDspRuntime.bitPerfectBypassActive = false
-                return
-            }
-            val attrs = PlatformAudioAttributes.Builder()
-                .setUsage(PlatformAudioAttributes.USAGE_MEDIA)
-                .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val supported = audioManager.getSupportedMixerAttributes(usbOut)
-            val bitPerfectMixer = supported.firstOrNull {
-                it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
-            }
-            val applied = if (bitPerfectMixer != null) {
-                runCatching { audioManager.setPreferredMixerAttributes(attrs, usbOut, bitPerfectMixer) }
-                    .getOrDefault(false)
-            } else false
+            val applied = runCatching {
+                val audioManager = getSystemService(AudioManager::class.java) ?: return@runCatching false
+                val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    .firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                            it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                    } ?: return@runCatching false
+                val attrs = PlatformAudioAttributes.Builder()
+                    .setUsage(PlatformAudioAttributes.USAGE_MEDIA)
+                    .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                val bitPerfectMixer = audioManager.getSupportedMixerAttributes(usbOut)
+                    .firstOrNull { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+                    ?: return@runCatching false
+                audioManager.setPreferredMixerAttributes(attrs, usbOut, bitPerfectMixer)
+            }.getOrDefault(false)
             SonoraDspRuntime.bitPerfectBypassActive = applied
         } else {
             SonoraDspRuntime.bitPerfectBypassActive = false
@@ -373,10 +398,10 @@ class SonoraPlaybackService : MediaLibraryService() {
 
         activeTrackStartedAtMs = 0L
         serviceScope.launch(Dispatchers.IO) {
-            val companion = appContainer.settingsRepository.settingsFlow.first().companion
+            val companion = settingsRepository.settingsFlow.first().companion
             if (companion.privateSession) return@launch
 
-            appContainer.database.phaseDao().insertPlayEvent(
+            database.phaseDao().insertPlayEvent(
                 PlayEventEntity(
                     fingerprint = prev.fingerprint,
                     title = prev.title,
@@ -387,7 +412,7 @@ class SonoraPlaybackService : MediaLibraryService() {
                     durationPlayedMs = elapsedMs.coerceAtMost(prev.durationMs.takeIf { it > 0 } ?: elapsedMs)
                 )
             )
-            val stateDao = appContainer.database.personalStateDao()
+            val stateDao = database.personalStateDao()
             val existing = stateDao.observeState(prev.fingerprint).first()
                 ?: TrackPersonalStateEntity(fingerprint = prev.fingerprint)
             stateDao.upsert(
@@ -397,7 +422,7 @@ class SonoraPlaybackService : MediaLibraryService() {
                 )
             )
             if (companion.scrobbleEnabled) {
-                appContainer.database.phaseDao().insertScrobble(
+                database.phaseDao().insertScrobble(
                     ScrobbleQueueEntity(
                         fingerprint = prev.fingerprint,
                         artist = prev.artist,
@@ -417,7 +442,7 @@ class SonoraPlaybackService : MediaLibraryService() {
         SonoraPlaybackSnapshot.title = item?.title.orEmpty()
         SonoraPlaybackSnapshot.artist = item?.artist.orEmpty()
         SonoraPlaybackSnapshot.isPlaying = player.isPlaying
-        SonoraWidgetProvider.updateAll(this)
+        runCatching { SonoraWidgetProvider.updateAll(this) }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession =
@@ -427,17 +452,20 @@ class SonoraPlaybackService : MediaLibraryService() {
         val current = mediaSession.player
         if (!current.playWhenReady || current.mediaItemCount == 0) {
             commitActiveTrackPlayEvent()
-            persistQueueAndSnapshot()
+            persistSnapshotNow()
+            flushQueueIfDirty()
             stopSelf()
         }
     }
 
     override fun onDestroy() {
         commitActiveTrackPlayEvent()
-        persistQueueAndSnapshot()
+        persistSnapshotNow()
+        flushQueueIfDirty()
         alarmFadeJob?.cancel()
         sleepJob?.cancel()
-        persistJob?.cancel()
+        snapshotLoopJob?.cancel()
+        queuePersistJob?.cancel()
         player.removeListener(playerListener)
         mediaSession.release()
         player.release()
@@ -450,48 +478,60 @@ class SonoraPlaybackService : MediaLibraryService() {
             commitActiveTrackPlayEvent()
             activeTrackItem = mediaItem?.toQueueItemOrNull(player.currentMediaItemIndex)
             activeTrackStartedAtMs = if (player.isPlaying) System.currentTimeMillis() else 0L
-            if (sleepTimerState.waitingForTrackEnd &&
-                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
-            ) {
+            if (sleepTimerState.waitingForTrackEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 cancelSleepTimerInternal(pausePlayer = true)
             }
             refreshFavoriteForCurrentTrack()
-            persistQueueAndSnapshot()
+            persistSnapshotNow()
             publishWidgetSnapshot()
         }
 
-        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            persistQueueAndSnapshot()
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                consecutiveErrorCount = 0
+            }
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            isQueueDirty = true
+            scheduleQueuePersist()
             publishWidgetSnapshot()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
+                consecutiveErrorCount = 0
                 if (activeTrackItem == null) {
                     activeTrackItem = player.currentMediaItem?.toQueueItemOrNull(player.currentMediaItemIndex)
                 }
                 if (activeTrackStartedAtMs == 0L) activeTrackStartedAtMs = System.currentTimeMillis()
             } else {
-                persistQueueAndSnapshot()
+                persistSnapshotNow()
             }
             publishWidgetSnapshot()
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             updateCustomLayout()
-            persistQueueAndSnapshot()
+            persistSnapshotNow()
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
-            persistQueueAndSnapshot()
+            persistSnapshotNow()
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            if (player.hasNextMediaItem()) {
-                player.seekToNextMediaItem()
-                player.prepare()
-                player.play()
+            consecutiveErrorCount++
+            val maxAttempts = player.mediaItemCount.coerceAtMost(5)
+            // Stop gracefully instead of looping forever when files are corrupt/deleted
+            if (player.mediaItemCount <= 1 || consecutiveErrorCount >= maxAttempts || !player.hasNextMediaItem()) {
+                consecutiveErrorCount = 0
+                player.pause()
+                return
             }
+            player.seekToNextMediaItem()
+            player.prepare()
+            player.play()
         }
     }
 
@@ -523,14 +563,13 @@ class SonoraPlaybackService : MediaLibraryService() {
             updateCustomLayout()
             return
         }
-        serviceScope.launch(Dispatchers.IO) {
-            val state = appContainer.database.personalStateDao().observeState(fp).first()
-            val fav = state?.isFavorite ?: false
+        serviceScope.launch {
+            val fav = withContext(Dispatchers.IO) {
+                database.personalStateDao().observeState(fp).first()?.isFavorite ?: false
+            }
             if (fav != currentFavorite) {
-                serviceScope.launch(Dispatchers.Main.immediate) {
-                    currentFavorite = fav
-                    updateCustomLayout()
-                }
+                currentFavorite = fav
+                updateCustomLayout()
             }
         }
     }
@@ -543,19 +582,30 @@ class SonoraPlaybackService : MediaLibraryService() {
         currentFavorite = newFav
         updateCustomLayout()
         serviceScope.launch(Dispatchers.IO) {
-            val dao = appContainer.database.personalStateDao()
+            val dao = database.personalStateDao()
             val existing = dao.observeState(fp).first() ?: TrackPersonalStateEntity(fingerprint = fp)
             dao.upsert(existing.copy(isFavorite = newFav))
         }
     }
 
-    private fun restorePersistedQueue() {
-        serviceScope.launch(Dispatchers.IO) {
-            val queueDao = appContainer.database.queueDao()
-            val savedItems = queueDao.getQueueSnapshot()
-            val snapshot = queueDao.getSnapshot()
-            if (savedItems.isEmpty()) return@launch
-            val mediaItems = savedItems.map { QueueItem.fromEntity(it).toMediaItem() }
+    private fun restorePersistedQueueIfEnabled() {
+        serviceScope.launch {
+            val resumeEnabled = withContext(Dispatchers.IO) {
+                settingsRepository.settingsFlow.first().audioPreferences.resumeOnRestart
+            }
+            if (!resumeEnabled) return@launch
+
+            val (savedItems, snapshot) = withContext(Dispatchers.IO) {
+                val queueDao = database.queueDao()
+                queueDao.getQueueSnapshot() to queueDao.getSnapshot()
+            }
+            if (savedItems.isEmpty() || userInitiatedPlayback || player.mediaItemCount > 0) return@launch
+
+            val mediaItems = savedItems.mapNotNull { entity ->
+                entity.contentUri.takeIf { it.isNotBlank() }?.let { QueueItem.fromEntity(entity).toMediaItem() }
+            }
+            if (mediaItems.isEmpty()) return@launch
+
             val startIdx = (snapshot?.currentQueueIndex ?: 0).coerceIn(0, mediaItems.lastIndex)
             val startPos = (snapshot?.positionMs ?: 0L).coerceAtLeast(0L)
             val repeatMode = when (SonoraRepeatMode.fromId(snapshot?.repeatMode)) {
@@ -565,32 +615,30 @@ class SonoraPlaybackService : MediaLibraryService() {
             }
             val shuffleEnabled = SonoraShuffleMode.fromId(snapshot?.shuffleMode) != SonoraShuffleMode.OFF
 
-            serviceScope.launch(Dispatchers.Main.immediate) {
-                if (player.mediaItemCount == 0) {
-                    player.setMediaItems(mediaItems, startIdx, startPos)
-                    player.repeatMode = repeatMode
-                    player.shuffleModeEnabled = shuffleEnabled
-                    player.prepare()
-                    refreshFavoriteForCurrentTrack()
-                }
-            }
+            player.setMediaItems(mediaItems, startIdx, startPos)
+            player.repeatMode = repeatMode
+            player.shuffleModeEnabled = shuffleEnabled
+            player.prepare()
+            isQueueDirty = false
+            refreshFavoriteForCurrentTrack()
+            publishWidgetSnapshot()
         }
     }
 
     private fun startPeriodicSnapshotJob() {
-        persistJob?.cancel()
-        persistJob = serviceScope.launch {
+        snapshotLoopJob?.cancel()
+        snapshotLoopJob = serviceScope.launch {
             while (isActive) {
                 delay(5_000L)
                 if (player.isPlaying) {
-                    persistQueueAndSnapshot()
+                    persistSnapshotNow()
                 }
             }
         }
     }
 
-    private fun persistQueueAndSnapshot() {
-        val count = player.mediaItemCount
+    private fun persistSnapshotNow() {
+        if (player.mediaItemCount == 0) return
         val currentIndex = player.currentMediaItemIndex.coerceAtLeast(0)
         val positionMs = player.currentPosition.coerceAtLeast(0L)
         val shuffleStr = if (player.shuffleModeEnabled) "random" else "off"
@@ -599,15 +647,11 @@ class SonoraPlaybackService : MediaLibraryService() {
             Player.REPEAT_MODE_ONE -> "one"
             else -> "off"
         }
-        val items = buildList {
-            for (i in 0 until count) {
-                player.getMediaItemAt(i).toQueueItemOrNull(i)?.toEntity(i)?.let(this::add)
-            }
-        }
+        val activeFp = player.currentMediaItem?.mediaMetadata?.extras
+            ?.getString(SonoraSessionCommands.EXTRA_FINGERPRINT).orEmpty()
+
         serviceScope.launch(Dispatchers.IO) {
-            val queueDao = appContainer.database.queueDao()
-            queueDao.replaceQueue(items)
-            queueDao.saveSnapshot(
+            database.queueDao().saveSnapshot(
                 PlaybackSnapshotEntity(
                     id = 1,
                     currentQueueIndex = currentIndex,
@@ -616,14 +660,34 @@ class SonoraPlaybackService : MediaLibraryService() {
                     repeatMode = repeatStr
                 )
             )
-            // Persist resume position for Lecture Mode / long audio
-            val activeFp = items.getOrNull(currentIndex)?.fingerprint.orEmpty()
             if (activeFp.isNotBlank() && positionMs > 2_000L) {
-                val stateDao = appContainer.database.personalStateDao()
+                val stateDao = database.personalStateDao()
                 val existing = stateDao.observeState(activeFp).first()
                     ?: TrackPersonalStateEntity(fingerprint = activeFp)
                 stateDao.upsert(existing.copy(lastPositionMs = positionMs))
             }
+        }
+    }
+
+    private fun scheduleQueuePersist() {
+        queuePersistJob?.cancel()
+        queuePersistJob = serviceScope.launch {
+            delay(750L)
+            flushQueueIfDirty()
+        }
+    }
+
+    private fun flushQueueIfDirty() {
+        if (!isQueueDirty) return
+        isQueueDirty = false
+        val count = player.mediaItemCount.coerceAtMost(MAX_PERSISTED_QUEUE)
+        val items = buildList(count) {
+            for (i in 0 until count) {
+                player.getMediaItemAt(i).toQueueItemOrNull(i)?.toEntity(i)?.let(this::add)
+            }
+        }
+        serviceScope.launch(Dispatchers.IO) {
+            database.queueDao().replaceQueue(items)
         }
     }
 
@@ -793,9 +857,12 @@ class SonoraPlaybackService : MediaLibraryService() {
                     )
                 )
             }
-            val items = runCatching {
-                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                    val tracks = appContainer.database.trackDao().getActiveTracksSnapshot()
+
+            // Asynchronous DB query — never block the main/binder thread!
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            serviceScope.launch(Dispatchers.IO) {
+                val result = runCatching {
+                    val tracks = database.trackDao().getActiveTracksSnapshot()
                     when {
                         parentId == SONGS_ID -> tracks.map { QueueItem.fromTrack(it).toMediaItem() }
                         parentId == ALBUMS_ID -> tracks.groupBy { it.album.ifBlank { "Unknown Album" } }
@@ -820,7 +887,7 @@ class SonoraPlaybackService : MediaLibraryService() {
                                 .sortedWith(compareBy({ it.discNumber ?: 1 }, { it.trackNumber ?: 999 }, { it.title }))
                                 .map { QueueItem.fromTrack(it).toMediaItem() }
                         }
-                        parentId == PLAYLISTS_ID -> appContainer.database.phaseDao().getAllPlaylistsSnapshot()
+                        parentId == PLAYLISTS_ID -> database.phaseDao().getAllPlaylistsSnapshot()
                             .map { pl ->
                                 MediaItem.Builder()
                                     .setMediaId("$PLAYLIST_PREFIX${pl.id}")
@@ -834,22 +901,23 @@ class SonoraPlaybackService : MediaLibraryService() {
                                     .build()
                             }
                         parentId.startsWith(PLAYLIST_PREFIX) -> {
-                            val plId = parentId.removePrefix(PLAYLIST_PREFIX).toLongOrNull() ?: return@runBlocking emptyList()
-                            val refs = appContainer.database.phaseDao().getPlaylistTracksSnapshot(plId)
+                            val plId = parentId.removePrefix(PLAYLIST_PREFIX).toLongOrNull() ?: return@runCatching emptyList()
+                            val refs = database.phaseDao().getPlaylistTracksSnapshot(plId)
                             val byFp = tracks.associateBy { it.fingerprint }
                             refs.mapNotNull { byFp[it.fingerprint] }.map { QueueItem.fromTrack(it).toMediaItem() }
                         }
                         else -> emptyList()
                     }
-                }
-            }.getOrDefault(emptyList())
-            return Futures.immediateFuture(
-                LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
-            )
+                }.getOrDefault(emptyList())
+
+                future.set(LibraryResult.ofItemList(ImmutableList.copyOf(result), params))
+            }
+            return future
         }
     }
 
     companion object {
+        private const val MAX_PERSISTED_QUEUE = 2_000
         private const val ROOT_ID = "sonora_root"
         private const val SONGS_ID = "sonora_songs"
         private const val ALBUMS_ID = "sonora_albums"

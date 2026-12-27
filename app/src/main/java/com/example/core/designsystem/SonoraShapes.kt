@@ -12,204 +12,137 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.graphics.shapes.CornerRounding
-import androidx.graphics.shapes.Cubic
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
-import androidx.graphics.shapes.star
-import kotlin.math.abs
+import androidx.graphics.shapes.toPath
 
 /**
- * Full catalog of 36 expressive shapes: all 35 MaterialShapes + custom rounded 5-point Star.
- * Supports smooth Morph transitions, per-track random selection, and Compose Shape conversion.
+ * Reusable Compose [Shape] backed by an AndroidX [RoundedPolygon] scaled to fill its bounds.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-object SonoraShapes {
+class RoundedPolygonShape(
+    private val polygon: RoundedPolygon,
+    private val rotationDegrees: Float = 0f
+) : Shape {
+    private val androidPath = android.graphics.Path()
+    private val matrix = Matrix()
 
-    private val customStarPolygon: RoundedPolygon by lazy {
-        RoundedPolygon.star(
-            numVerticesPerRadius = 5,
-            radius = 1f,
-            innerRadius = 0.46f,
-            rounding = CornerRounding(radius = 0.14f, smoothing = 0.45f)
-        ).normalized()
-    }
-
-    private val polygonCache = mutableMapOf<SonoraShapeId, RoundedPolygon>()
-
-    private fun normalizeUnit(polygon: RoundedPolygon): RoundedPolygon = polygon.normalized()
-
-    fun polygonFor(id: SonoraShapeId): RoundedPolygon = polygonCache.getOrPut(id) {
-        val raw = when (id) {
-            SonoraShapeId.CIRCLE -> MaterialShapes.Circle
-            SonoraShapeId.SQUARE -> MaterialShapes.Square
-            SonoraShapeId.SLANTED -> MaterialShapes.Slanted
-            SonoraShapeId.ARCH -> MaterialShapes.Arch
-            SonoraShapeId.FAN -> MaterialShapes.Fan
-            SonoraShapeId.ARROW -> MaterialShapes.Arrow
-            SonoraShapeId.SEMI_CIRCLE -> MaterialShapes.SemiCircle
-            SonoraShapeId.OVAL -> MaterialShapes.Oval
-            SonoraShapeId.PILL -> MaterialShapes.Pill
-            SonoraShapeId.TRIANGLE -> MaterialShapes.Triangle
-            SonoraShapeId.DIAMOND -> MaterialShapes.Diamond
-            SonoraShapeId.CLAM_SHELL -> MaterialShapes.ClamShell
-            SonoraShapeId.PENTAGON -> MaterialShapes.Pentagon
-            SonoraShapeId.GEM -> MaterialShapes.Gem
-            SonoraShapeId.SUNNY -> MaterialShapes.Sunny
-            SonoraShapeId.VERY_SUNNY -> MaterialShapes.VerySunny
-            SonoraShapeId.COOKIE_4 -> MaterialShapes.Cookie4Sided
-            SonoraShapeId.COOKIE_6 -> MaterialShapes.Cookie6Sided
-            SonoraShapeId.COOKIE_7 -> MaterialShapes.Cookie7Sided
-            SonoraShapeId.COOKIE_9 -> MaterialShapes.Cookie9Sided
-            SonoraShapeId.COOKIE_12 -> MaterialShapes.Cookie12Sided
-            SonoraShapeId.GHOSTISH -> MaterialShapes.Ghostish
-            SonoraShapeId.CLOVER_4 -> MaterialShapes.Clover4Leaf
-            SonoraShapeId.CLOVER_8 -> MaterialShapes.Clover8Leaf
-            SonoraShapeId.BURST -> MaterialShapes.Burst
-            SonoraShapeId.SOFT_BURST -> MaterialShapes.SoftBurst
-            SonoraShapeId.BOOM -> MaterialShapes.Boom
-            SonoraShapeId.SOFT_BOOM -> MaterialShapes.SoftBoom
-            SonoraShapeId.FLOWER -> MaterialShapes.Flower
-            SonoraShapeId.PUFFY -> MaterialShapes.Puffy
-            SonoraShapeId.PUFFY_DIAMOND -> MaterialShapes.PuffyDiamond
-            SonoraShapeId.PIXEL_CIRCLE -> MaterialShapes.PixelCircle
-            SonoraShapeId.PIXEL_TRIANGLE -> MaterialShapes.PixelTriangle
-            SonoraShapeId.BUN -> MaterialShapes.Bun
-            SonoraShapeId.HEART -> MaterialShapes.Heart
-            SonoraShapeId.STAR -> customStarPolygon
-        }
-        normalizeUnit(raw)
-    }
-
-    /** Expressive subset used for per-song randomization so every track gets a fun recognizable silhouette. */
-    private val randomPool = listOf(
-        SonoraShapeId.COOKIE_4, SonoraShapeId.COOKIE_6, SonoraShapeId.COOKIE_7,
-        SonoraShapeId.COOKIE_9, SonoraShapeId.COOKIE_12, SonoraShapeId.CLOVER_4,
-        SonoraShapeId.CLOVER_8, SonoraShapeId.FLOWER, SonoraShapeId.SUNNY,
-        SonoraShapeId.VERY_SUNNY, SonoraShapeId.SOFT_BURST, SonoraShapeId.PUFFY,
-        SonoraShapeId.GEM, SonoraShapeId.ARCH, SonoraShapeId.HEART,
-        SonoraShapeId.GHOSTISH, SonoraShapeId.STAR, SonoraShapeId.DIAMOND,
-        SonoraShapeId.SOFT_BOOM, SonoraShapeId.BUN
-    )
-
-    fun resolveForTrack(
-        base: SonoraShapeId,
-        randomPerSong: Boolean,
-        trackKey: Long
-    ): SonoraShapeId {
-        if (!randomPerSong || trackKey == 0L) return base
-        val idx = (abs(trackKey.hashCode()) % randomPool.size)
-        return randomPool[idx]
-    }
-
-    fun shapeFor(id: SonoraShapeId, cornerScale: Float = 1f): Shape {
-        return when (id) {
-            SonoraShapeId.SQUARE -> RoundedCornerShape((18f * cornerScale.coerceIn(0.4f, 1.5f)).dp)
-            SonoraShapeId.PILL -> RoundedCornerShape(percent = 50)
-            else -> PolygonComposeShape(polygonFor(id))
-        }
-    }
-
-    fun composePathFromCubics(
-        cubics: List<Cubic>,
-        width: Float,
-        height: Float,
-        rotationDeg: Float = 0f,
-        insetFraction: Float = 0f
-    ): Path {
-        val path = Path()
-        if (cubics.isEmpty()) return path
-        val first = cubics.first()
-        path.moveTo(first.anchor0X, first.anchor0Y)
-        for (c in cubics) {
-            path.cubicTo(
-                c.control0X, c.control0Y,
-                c.control1X, c.control1Y,
-                c.anchor1X, c.anchor1Y
-            )
-        }
-        path.close()
-
-        val androidPath = path.asAndroidPath()
-        val matrix = Matrix()
-        val s = 1f - insetFraction.coerceIn(0f, 0.2f)
-        if (rotationDeg != 0f) {
-            matrix.postRotate(rotationDeg, 0.5f, 0.5f)
-        }
-        matrix.postScale(width * s, height * s)
-        if (insetFraction > 0f) {
-            matrix.postTranslate(width * insetFraction * 0.5f, height * insetFraction * 0.5f)
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        androidPath.rewind()
+        polygon.toPath(androidPath)
+        matrix.reset()
+        matrix.postScale(size.width, size.height)
+        if (rotationDegrees != 0f) {
+            matrix.postRotate(rotationDegrees, size.width / 2f, size.height / 2f)
         }
         androidPath.transform(matrix)
-        return path
-    }
-}
-
-class PolygonComposeShape(
-    private val polygon: RoundedPolygon,
-    private val rotationDeg: Float = 0f
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density
-    ): Outline {
-        val path = SonoraShapes.composePathFromCubics(
-            cubics = polygon.cubics,
-            width = size.width,
-            height = size.height,
-            rotationDeg = rotationDeg
-        )
-        return Outline.Generic(path)
-    }
-}
-
-class MorphComposeShape(
-    private val morph: Morph,
-    private val progress: Float,
-    private val rotationDeg: Float = 0f
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density
-    ): Outline {
-        val p = progress.coerceIn(0f, 1f)
-        val path = SonoraShapes.composePathFromCubics(
-            cubics = morph.asCubics(p),
-            width = size.width,
-            height = size.height,
-            rotationDeg = rotationDeg
-        )
-        return Outline.Generic(path)
+        return Outline.Generic(androidPath.asComposePath())
     }
 }
 
 /**
- * Returns a live Compose Shape that morphs smoothly between [fromShape] and [toShape]
- * using the active Sonora motion scheme.
+ * Morphing Compose [Shape] smoothly interpolating between two [RoundedPolygon]s at [progress] (0..1).
+ */
+class MorphPolygonShape(
+    private val morph: Morph,
+    private val progress: Float,
+    private val rotationDegrees: Float = 0f
+) : Shape {
+    private val androidPath = android.graphics.Path()
+    private val matrix = Matrix()
+
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        androidPath.rewind()
+        morph.toPath(progress = progress.coerceIn(0f, 1f), path = androidPath)
+        matrix.reset()
+        matrix.postScale(size.width, size.height)
+        if (rotationDegrees != 0f) {
+            matrix.postRotate(rotationDegrees, size.width / 2f, size.height / 2f)
+        }
+        androidPath.transform(matrix)
+        return Outline.Generic(androidPath.asComposePath())
+    }
+}
+
+/**
+ * Curated expressive shapes for Sonora: scalloped cookies, soft clover, sunny, pill, circle, gem.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+object SonoraExpressiveShapes {
+    val cookie9: RoundedPolygon by lazy { MaterialShapes.Cookie9Sided.normalized() }
+    val cookie7: RoundedPolygon by lazy { MaterialShapes.Cookie7Sided.normalized() }
+    val cookie6: RoundedPolygon by lazy { MaterialShapes.Cookie6Sided.normalized() }
+    val cookie12: RoundedPolygon by lazy { MaterialShapes.Cookie12Sided.normalized() }
+    val clover4: RoundedPolygon by lazy { MaterialShapes.Clover4Leaf.normalized() }
+    val sunny: RoundedPolygon by lazy { MaterialShapes.Sunny.normalized() }
+    val softBurst: RoundedPolygon by lazy { MaterialShapes.SoftBurst.normalized() }
+    val gem: RoundedPolygon by lazy { MaterialShapes.Gem.normalized() }
+    val arch: RoundedPolygon by lazy { MaterialShapes.Arch.normalized() }
+    val circle: RoundedPolygon by lazy { MaterialShapes.Circle.normalized() }
+
+    val Cookie9Shape: Shape by lazy { RoundedPolygonShape(cookie9) }
+    val Cookie7Shape: Shape by lazy { RoundedPolygonShape(cookie7) }
+    val Cookie6Shape: Shape by lazy { RoundedPolygonShape(cookie6) }
+    val SunnyShape: Shape by lazy { RoundedPolygonShape(sunny) }
+    val SoftBurstShape: Shape by lazy { RoundedPolygonShape(softBurst) }
+
+    val NowPlayingCycle: List<RoundedPolygon> by lazy {
+        listOf(cookie9, softBurst, cookie12, clover4, cookie7, sunny)
+    }
+
+    fun polygonForTrackSeed(seed: Long): RoundedPolygon {
+        val list = NowPlayingCycle
+        val idx = ((seed % list.size) + list.size).toInt() % list.size
+        return list[idx]
+    }
+}
+
+/**
+ * Builds the M3 Expressive grouped segmented card shape:
+ * outer corners 24dp, inner corners 8dp (single item gets 24dp all around).
+ */
+fun segmentedCardShape(
+    index: Int,
+    count: Int,
+    outerCorner: Dp = 24.dp,
+    innerCorner: Dp = 8.dp
+): RoundedCornerShape {
+    val top = if (index == 0) outerCorner else innerCorner
+    val bottom = if (index == count - 1) outerCorner else innerCorner
+    return RoundedCornerShape(
+        topStart = top,
+        topEnd = top,
+        bottomStart = bottom,
+        bottomEnd = bottom
+    )
+}
+
+/**
+ * Morphs cleanly between two polygons using expressive spring motion when [target] changes.
  */
 @Composable
 fun rememberMorphingShape(
-    fromShape: SonoraShapeId,
-    toShape: SonoraShapeId,
-    morphed: Boolean,
-    rotationDeg: Float = 0f
+    target: RoundedPolygon,
+    reduceMotion: Boolean = false
 ): Shape {
+    val morph = remember(target) { Morph(SonoraExpressiveShapes.cookie9, target) }
     val motion = SonoraTheme.tokens.motion
-    val morph = remember(fromShape, toShape) {
-        Morph(SonoraShapes.polygonFor(fromShape), SonoraShapes.polygonFor(toShape))
-    }
     val progress by animateFloatAsState(
-        targetValue = if (morphed) 1f else 0f,
-        animationSpec = motion.expressiveSpring(),
-        label = "shape_morph_${fromShape.id}_${toShape.id}"
+        targetValue = 1f,
+        animationSpec = if (reduceMotion) motion.snappySpring() else motion.expressiveSpring(),
+        label = "shape_morph"
     )
-    return remember(morph, progress, rotationDeg) {
-        MorphComposeShape(morph, progress, rotationDeg)
-    }
+    return remember(morph, progress) { MorphPolygonShape(morph, progress) }
 }

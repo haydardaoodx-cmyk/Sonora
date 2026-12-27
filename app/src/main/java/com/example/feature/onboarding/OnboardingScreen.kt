@@ -2,7 +2,6 @@ package com.example.feature.onboarding
 
 import android.Manifest
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -11,49 +10,49 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,435 +60,665 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.core.designsystem.SeedPalette
+import com.example.core.designsystem.SonoraExpressiveShapes
 import com.example.core.designsystem.SonoraTheme
-import com.example.core.designsystem.ThemeMode
+import com.example.core.designsystem.segmentedCardShape
+import com.example.core.library.data.ScanStatus
+import com.example.core.library.data.prefs.FolderFilterMode
 import com.example.core.library.data.prefs.SonoraSettings
+import com.example.core.library.scanner.DiscoveredFolder
 import com.example.core.ui.AudioPermissions
-import com.example.core.ui.VinylSonicEmblem
 
+/**
+ * Phase 8 four-step onboarding flow:
+ * 1. Welcome
+ * 2. Audio (READ_MEDIA_AUDIO / READ_EXTERNAL_STORAGE) + notification permission explanation, denial retry + Settings link
+ * 3. Folder mode (Inclusive / Exclusive) with discovered folders, track counts, checkboxes & recording/clip filters
+ * 4. Scan confirmation with live progress — scans NOTHING before user confirms!
+ */
 @Composable
 fun OnboardingScreen(
     settings: SonoraSettings,
-    onSelectThemeMode: (ThemeMode) -> Unit,
-    onSelectSeedPalette: (SeedPalette) -> Unit,
-    onSetMinDurationSeconds: (Int) -> Unit,
-    onComplete: (triggerInitialScan: Boolean) -> Unit
+    discoveredFolders: List<DiscoveredFolder>,
+    isDiscoveringFolders: Boolean,
+    scanStatus: ScanStatus,
+    onRefreshFolders: () -> Unit,
+    onSetFolderMode: (FolderFilterMode) -> Unit,
+    onToggleFolder: (String) -> Unit,
+    onSetHideRecordings: (Boolean) -> Unit,
+    onSetHideShortClips: (Boolean) -> Unit,
+    onStartScan: () -> Unit,
+    onFinish: () -> Unit
 ) {
     val context = LocalContext.current
+    val motion = SonoraTheme.tokens.motion
     var step by remember { mutableIntStateOf(0) }
     var audioGranted by remember { mutableStateOf(AudioPermissions.hasAudioPermission(context)) }
     var notifGranted by remember { mutableStateOf(AudioPermissions.hasNotificationPermission(context)) }
+    var audioDenied by remember { mutableStateOf(false) }
+    var scanStarted by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = step > 0) { step -= 1 }
-
-    val audioPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
+    val audioLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         audioGranted = granted
+        audioDenied = !granted
+        if (granted) onRefreshFolders()
     }
 
-    val notifPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
+    val notifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         notifGranted = granted
     }
 
-    val motion = SonoraTheme.tokens.motion
+    LaunchedEffect(step, audioGranted) {
+        if (step == 2 && audioGranted && discoveredFolders.isEmpty()) {
+            onRefreshFolders()
+        }
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.surface,
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    )
-                )
-            )
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 560.dp)
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            // Top bar with step dots + Skip
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repeat(3) { idx ->
-                        val active = idx == step
-                        Box(
-                            modifier = Modifier
-                                .height(6.dp)
-                                .width(if (active) 28.dp else 8.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (active) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant
-                                )
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = { onComplete(audioGranted) },
-                    modifier = Modifier.testTag("onboarding_skip_button")
-                ) {
-                    Text(stringResource(R.string.onboard_skip))
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            AnimatedContent(
-                targetState = step,
-                transitionSpec = {
-                    (fadeIn(motion.expressiveSpring()) + slideInHorizontally { if (targetState > initialState) it / 4 else -it / 4 }) togetherWith
-                        (fadeOut(motion.expressiveSpring()) + slideOutHorizontally { if (targetState > initialState) -it / 4 else it / 4 })
-                },
-                label = "onboarding_step",
-                modifier = Modifier.weight(1f)
-            ) { currentStep ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
-                    when (currentStep) {
-                        0 -> WelcomeStep()
-                        1 -> PermissionStep(
-                            audioGranted = audioGranted,
-                            notifGranted = notifGranted,
-                            onRequestAudio = {
-                                audioPermLauncher.launch(AudioPermissions.audioPermission)
-                            },
-                            onRequestNotif = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            }
-                        )
-                        else -> SetupStep(
-                            settings = settings,
-                            onSelectThemeMode = onSelectThemeMode,
-                            onSelectSeedPalette = onSelectSeedPalette,
-                            onSetMinDurationSeconds = onSetMinDurationSeconds
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Primary bottom button
-            Button(
-                onClick = {
-                    if (step < 2) step++ else onComplete(audioGranted)
-                },
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag(if (step < 2) "onboarding_next_button" else "onboarding_finish_button"),
-                shape = MaterialTheme.shapes.large
+                    .fillMaxSize()
+                    .widthIn(max = 600.dp)
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
-                Text(
-                    text = if (step < 2) stringResource(R.string.onboard_next)
-                    else stringResource(R.string.onboard_finish),
-                    style = MaterialTheme.typography.titleSmall
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WelcomeStep() {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            VinylSonicEmblem(size = 132.dp)
-        }
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = stringResource(R.string.onboard_welcome_title),
-            style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = stringResource(R.string.onboard_welcome_body),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        PrincipleCard(Icons.Rounded.Speed, stringResource(R.string.onboard_principle_1))
-        PrincipleCard(Icons.Rounded.Shield, stringResource(R.string.onboard_principle_2))
-        PrincipleCard(Icons.Rounded.Tune, stringResource(R.string.onboard_principle_3))
-    }
-}
-
-@Composable
-private fun PrincipleCard(icon: ImageVector, text: String) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
-
-@Composable
-private fun PermissionStep(
-    audioGranted: Boolean,
-    notifGranted: Boolean,
-    onRequestAudio: () -> Unit,
-    onRequestNotif: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.LibraryMusic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
-        }
-        Text(
-            text = stringResource(R.string.onboard_perm_title),
-            style = MaterialTheme.typography.displaySmall
-        )
-        Text(
-            text = stringResource(R.string.onboard_perm_body),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        if (audioGranted) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                // Step bar & back button
                 Row(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (step > 0 && !scanStarted) {
+                        IconButton(onClick = { step-- }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.size(48.dp))
+                    }
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                    ) {
+                        repeat(4) { idx ->
+                            Surface(
+                                shape = CircleShape,
+                                color = if (idx <= step) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier.height(6.dp).weight(if (idx == step) 2f else 1f)
+                            ) {}
+                        }
+                    }
+                    Spacer(modifier = Modifier.size(48.dp))
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = {
+                        if (targetState > initialState) {
+                            (slideInHorizontally(motion.snappySpring()) { it / 3 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { -it / 4 } + fadeOut())
+                        } else {
+                            (slideInHorizontally(motion.snappySpring()) { -it / 3 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { it / 4 } + fadeOut())
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "onboarding_step"
+                ) { currentStep ->
+                    when (currentStep) {
+                        0 -> WelcomeStep(onNext = { step = 1 })
+                        1 -> PermissionsStep(
+                            audioGranted = audioGranted,
+                            notifGranted = notifGranted,
+                            audioDenied = audioDenied,
+                            onRequestAudio = { audioLauncher.launch(AudioPermissions.audioPermission) },
+                            onRequestNotif = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
+                            onOpenSettings = { AudioPermissions.openAppSettings(context) },
+                            onContinue = {
+                                if (audioGranted) onRefreshFolders()
+                                step = 2
+                            }
+                        )
+                        2 -> FolderPickerStep(
+                            settings = settings,
+                            discoveredFolders = discoveredFolders,
+                            isDiscovering = isDiscoveringFolders,
+                            audioGranted = audioGranted,
+                            onRefresh = onRefreshFolders,
+                            onSetFolderMode = onSetFolderMode,
+                            onToggleFolder = onToggleFolder,
+                            onSetHideRecordings = onSetHideRecordings,
+                            onSetHideShortClips = onSetHideShortClips,
+                            onContinue = { step = 3 }
+                        )
+                        else -> ScanConfirmStep(
+                            scanStarted = scanStarted,
+                            scanStatus = scanStatus,
+                            audioGranted = audioGranted,
+                            settings = settings,
+                            onStartScan = {
+                                scanStarted = true
+                                onStartScan()
+                            },
+                            onFinish = onFinish
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeStep(onNext: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Spacer(modifier = Modifier.height(24.dp))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            Surface(
+                shape = SonoraExpressiveShapes.Cookie9Shape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(112.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        Icons.Rounded.CheckCircle,
+                        imageVector = Icons.Rounded.LibraryMusic,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        stringResource(R.string.onboard_perm_granted),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(48.dp)
                     )
                 }
             }
-        } else {
-            FilledTonalButton(
-                onClick = onRequestAudio,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("grant_audio_permission_button")
-            ) {
-                Text(stringResource(R.string.onboard_perm_grant))
-            }
+            Text(
+                text = "Welcome to ${stringResource(R.string.app_name)}",
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, fontWeight = FontWeight.Bold),
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "A calm, fast, offline-first music player crafted for your local collection. No ads, no accounts, no cloud tracking.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
         }
+        Button(
+            onClick = onNext,
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .testTag("onboarding_welcome_next")
+        ) {
+            Text("Get started", style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+@Composable
+private fun PermissionsStep(
+    audioGranted: Boolean,
+    notifGranted: Boolean,
+    audioDenied: Boolean,
+    onRequestAudio: () -> Unit,
+    onRequestNotif: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onContinue: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = "Permissions",
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            )
+            Text(
+                text = "Sonora uses only standard Android permissions to read your audio files and show playback controls.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Audio permission card
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = MaterialTheme.shapes.medium,
+                shape = segmentedCardShape(0, 2, outerCorner = 24.dp, innerCorner = 8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Row(
+                    modifier = Modifier.padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Surface(
+                        shape = SonoraExpressiveShapes.Cookie7Shape,
+                        color = if (audioGranted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsNone,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (audioGranted) Icons.Rounded.CheckCircle else Icons.Rounded.LibraryMusic,
+                                contentDescription = null,
+                                tint = if (audioGranted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Audio library", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = stringResource(R.string.onboard_perm_notif_hint),
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (audioGranted) "Granted — ready to browse your folders."
+                            else "Required to discover music files stored on this device.",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (!notifGranted) {
-                        TextButton(
-                            onClick = onRequestNotif,
-                            modifier = Modifier.testTag("grant_notif_permission_button")
+                    if (!audioGranted) {
+                        Button(onClick = onRequestAudio, modifier = Modifier.testTag("onboarding_grant_audio")) {
+                            Text(if (audioDenied) "Retry" else "Allow")
+                        }
+                    }
+                }
+            }
+
+            // Notification permission card (API 33+)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Surface(
+                    shape = segmentedCardShape(1, 2, outerCorner = 24.dp, innerCorner = 8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Surface(
+                            shape = SonoraExpressiveShapes.Cookie7Shape,
+                            color = if (notifGranted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Text(stringResource(R.string.onboard_perm_notif_grant))
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (notifGranted) Icons.Rounded.CheckCircle else Icons.Rounded.Notifications,
+                                    contentDescription = null,
+                                    tint = if (notifGranted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Media notifications", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (notifGranted) "Granted — lock screen controls enabled."
+                                else "Optional — lets you control playback from the shade.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!notifGranted) {
+                            OutlinedButton(onClick = onRequestNotif, modifier = Modifier.testTag("onboarding_grant_notif")) {
+                                Text("Allow")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (audioDenied && !audioGranted) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Permission denied. You can enable it in Android Settings.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onOpenSettings) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Settings")
+                        }
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 6.dp)
+            ) {
+                Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "Never asks for All Files Access. Read-only by default.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Button(
+            onClick = onContinue,
+            enabled = audioGranted,
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .testTag("onboarding_perms_continue")
+        ) {
+            Text(if (audioGranted) "Choose folders" else "Grant audio access to continue", style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+private fun FolderPickerStep(
+    settings: SonoraSettings,
+    discoveredFolders: List<DiscoveredFolder>,
+    isDiscovering: Boolean,
+    audioGranted: Boolean,
+    onRefresh: () -> Unit,
+    onSetFolderMode: (FolderFilterMode) -> Unit,
+    onToggleFolder: (String) -> Unit,
+    onSetHideRecordings: (Boolean) -> Unit,
+    onSetHideShortClips: (Boolean) -> Unit,
+    onContinue: () -> Unit
+) {
+    val scan = settings.scanSettings
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text(
+            text = "Choose folders",
+            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, fontWeight = FontWeight.Bold)
+        )
+        Text(
+            text = if (scan.folderMode == FolderFilterMode.INCLUSIVE)
+                "Only checked folders will be scanned."
+            else "All audio folders are scanned except checked ones.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+        )
+
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            FolderFilterMode.entries.forEachIndexed { idx, mode ->
+                SegmentedButton(
+                    selected = scan.folderMode == mode,
+                    onClick = { onSetFolderMode(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(idx, FolderFilterMode.entries.size),
+                    label = { Text(if (mode == FolderFilterMode.INCLUSIVE) "Include only" else "Exclude selected") },
+                    modifier = Modifier.testTag("folder_mode_${mode.id}")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Filter switches
+        Surface(
+            shape = segmentedCardShape(0, 2, outerCorner = 22.dp, innerCorner = 8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Hide recordings & voice notes", style = MaterialTheme.typography.bodyLarge)
+                    Text("Skips call logs, WhatsApp & Recorder folders", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = scan.hideRecordings, onCheckedChange = onSetHideRecordings)
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Surface(
+            shape = segmentedCardShape(1, 2, outerCorner = 22.dp, innerCorner = 8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Hide short clips", style = MaterialTheme.typography.bodyLarge)
+                    Text("Skips clips shorter than ${scan.minDurationSeconds}s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = scan.hideShortClips, onCheckedChange = onSetHideShortClips)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                isDiscovering -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                !audioGranted || discoveredFolders.isEmpty() -> Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "No audio folders found yet.",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = onRefresh) { Text("Refresh folders") }
+                }
+                else -> LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
+                    itemsIndexed(
+                        items = discoveredFolders,
+                        key = { idx, f -> "${f.folderPath}_$idx" }
+                    ) { idx, folder ->
+                        val checked = folder.folderPath in scan.selectedFolders
+                        Surface(
+                            shape = segmentedCardShape(idx, discoveredFolders.size, outerCorner = 22.dp, innerCorner = 8.dp),
+                            color = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow,
+                            onClick = { onToggleFolder(folder.folderPath) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = { onToggleFolder(folder.folderPath) })
+                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(folder.folderName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "${folder.trackCount} tracks • ${folder.folderPath}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+
+        Button(
+            onClick = onContinue,
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .testTag("onboarding_folders_continue")
+        ) {
+            Text("Continue", style = MaterialTheme.typography.titleMedium)
+        }
     }
 }
 
 @Composable
-private fun SetupStep(
+private fun ScanConfirmStep(
+    scanStarted: Boolean,
+    scanStatus: ScanStatus,
+    audioGranted: Boolean,
     settings: SonoraSettings,
-    onSelectThemeMode: (ThemeMode) -> Unit,
-    onSelectSeedPalette: (SeedPalette) -> Unit,
-    onSetMinDurationSeconds: (Int) -> Unit
+    onStartScan: () -> Unit,
+    onFinish: () -> Unit
 ) {
-    val isDark = SonoraTheme.tokens.isDark
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Palette,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
-        }
-        Text(
-            text = stringResource(R.string.onboard_setup_title),
-            style = MaterialTheme.typography.displaySmall
-        )
-        Text(
-            text = stringResource(R.string.onboard_setup_body),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Text(
-            text = stringResource(R.string.theme_mode),
-            style = MaterialTheme.typography.titleSmall
-        )
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            ThemeMode.entries.forEachIndexed { idx, mode ->
-                SegmentedButton(
-                    selected = settings.themeConfig.themeMode == mode,
-                    onClick = { onSelectThemeMode(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(idx, ThemeMode.entries.size),
-                    modifier = Modifier.testTag("onboard_theme_${mode.id}")
-                ) {
-                    Text(
-                        text = when (mode) {
-                            ThemeMode.SYSTEM -> stringResource(R.string.theme_mode_system)
-                            ThemeMode.LIGHT -> stringResource(R.string.theme_mode_light)
-                            ThemeMode.DARK -> stringResource(R.string.theme_mode_dark)
-                            ThemeMode.AMOLED -> stringResource(R.string.theme_mode_amoled)
-                            ThemeMode.SCHEDULED -> "Auto"
-                        },
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        Text(
-            text = stringResource(R.string.theme_seed),
-            style = MaterialTheme.typography.titleSmall
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(SeedPalette.entries) { palette ->
-                val swatch = if (isDark) palette.primaryDark else palette.primaryLight
-                val selected = settings.themeConfig.seedPalette == palette
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(swatch)
-                        .then(
-                            if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                            else Modifier
-                        )
-                        .clickable { onSelectSeedPalette(palette) }
-                        .testTag("onboard_palette_${palette.id}")
-                )
-            }
-        }
-
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium,
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Spacer(modifier = Modifier.height(16.dp))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.scanner_min_duration),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "${settings.scanSettings.minDurationSeconds}s",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+            Surface(
+                shape = SonoraExpressiveShapes.SunnyShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(100.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (scanStarted && !scanStatus.isScanning) Icons.Rounded.CheckCircle else Icons.Rounded.LibraryMusic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(44.dp)
                     )
                 }
-                Slider(
-                    value = settings.scanSettings.minDurationSeconds.toFloat(),
-                    onValueChange = { onSetMinDurationSeconds(it.toInt()) },
-                    valueRange = 0f..60f
+            }
+
+            if (!scanStarted) {
+                Text(
+                    text = "Ready to scan",
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 )
+                val modeDesc = if (settings.scanSettings.folderMode == FolderFilterMode.INCLUSIVE)
+                    "Including ${settings.scanSettings.selectedFolders.size} selected folder(s)"
+                else "Scanning all folders (${settings.scanSettings.selectedFolders.size} excluded)"
+                Text(
+                    text = "$modeDesc. Nothing has been scanned yet — confirm to build your library.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            } else if (scanStatus.isScanning) {
+                Text(
+                    text = "Scanning library…",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+                )
+                val p = scanStatus.progress
+                if (p != null && p.total > 0) {
+                    LinearProgressIndicator(
+                        progress = { (p.scanned.toFloat() / p.total.toFloat()).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "${p.scanned} / ${p.total} • ${p.currentLabel}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            } else {
+                Text(
+                    text = "All set!",
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                )
+                Text(
+                    text = "Your library is ready. You can change folders or filters anytime in Settings.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (!scanStarted) {
+                Button(
+                    onClick = onStartScan,
+                    enabled = audioGranted,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("onboarding_start_scan")
+                ) {
+                    Text("Scan my music", style = MaterialTheme.typography.titleMedium)
+                }
+                TextButton(
+                    onClick = onFinish,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text("Skip for now")
+                }
+            } else {
+                Button(
+                    onClick = onFinish,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("onboarding_enter_app")
+                ) {
+                    Text(if (scanStatus.isScanning) "Open Sonora while scanning" else "Open Sonora", style = MaterialTheme.typography.titleMedium)
+                }
             }
         }
     }

@@ -5,8 +5,6 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.audio.dsp.DspConfig
 import com.example.core.companion.BackupManager
-import com.example.core.designsystem.ColorSource
-import com.example.core.designsystem.NowPlayingLayout
 import com.example.core.designsystem.ThemeConfig
 import com.example.core.designsystem.ThemeMode
 import com.example.core.library.data.db.AlarmEntity
@@ -56,17 +54,12 @@ class SonoraV3RobolectricTest {
     @Test
     fun `json round trips for ThemeConfig, DspConfig, and SmartPlaylistSpec`() {
         val theme = ThemeConfig(
-            themeMode = ThemeMode.SCHEDULED,
-            colorSource = ColorSource.CUSTOM,
-            customSeedArgb = 0xFF83D9A6L,
-            nowPlayingLayout = NowPlayingLayout.CASSETTE,
-            blurStrengthDp = 18f
+            themeMode = ThemeMode.DARK,
+            particlesEnabled = false
         )
         val decodedTheme = ThemeConfig.fromJson(theme.toJson())
-        assertNotNull(decodedTheme)
-        assertEquals(ThemeMode.SCHEDULED, decodedTheme!!.themeMode)
-        assertEquals(ColorSource.CUSTOM, decodedTheme.colorSource)
-        assertEquals(NowPlayingLayout.CASSETTE, decodedTheme.nowPlayingLayout)
+        assertEquals(ThemeMode.DARK, decodedTheme.themeMode)
+        assertEquals(false, decodedTheme.particlesEnabled)
 
         val dsp = DspConfig(eqBandCount = 15, eqGainsDb = List(15) { if (it == 0) 3.5f else 0f }, reverbEnabled = true)
         val decodedDsp = DspConfig.fromJson(dsp.toJson())
@@ -95,7 +88,7 @@ class SonoraV3RobolectricTest {
         db.phaseDao().insertBookmark(BookmarkEntity(fingerprint = "fp_1", positionMs = 30_000L, note = "Key quote"))
         db.phaseDao().upsertAlarm(AlarmEntity(label = "Wake", hour = 7, minute = 15, enabled = true, gradualFadeSec = 30))
 
-        val backupJson = BackupManager.exportJson(db, ThemeConfig(themeMode = ThemeMode.AMOLED))
+        val backupJson = BackupManager.exportJson(db, ThemeConfig(themeMode = ThemeMode.DARK))
         val preview = BackupManager.preview(backupJson)
         assertNotNull(preview)
         assertEquals(1, preview!!.ratingsCount)
@@ -110,7 +103,7 @@ class SonoraV3RobolectricTest {
         try {
             val restoredTheme = BackupManager.restore(backupJson, targetDb)
             assertNotNull(restoredTheme)
-            assertEquals(ThemeMode.AMOLED, restoredTheme!!.themeMode)
+            assertEquals(ThemeMode.DARK, restoredTheme!!.themeMode)
             assertEquals(9, targetDb.personalStateDao().observeState("fp_1").first()?.ratingHalfStars)
             assertEquals(1, targetDb.phaseDao().getAllNotesSnapshot().size)
             assertEquals(1, targetDb.phaseDao().getAllEqPresetsSnapshot().size)

@@ -7,11 +7,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.example.SonoraApplication
+import com.example.di.WorkerEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 
 /**
- * Background incremental library scanner managed by WorkManager.
- * Emits progress updates so Home and Scanner UI stay responsive while indexing.
+ * Background incremental library scanner managed by WorkManager using Hilt EntryPoint injection.
  */
 class LibraryScanWorker(
     appContext: Context,
@@ -19,11 +19,13 @@ class LibraryScanWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val container = (applicationContext as? SonoraApplication)?.container
-            ?: return Result.failure()
+        val repository = runCatching {
+            EntryPointAccessors.fromApplication(applicationContext, WorkerEntryPoint::class.java)
+                .libraryRepository()
+        }.getOrNull() ?: return Result.failure()
 
         return try {
-            container.libraryRepository.runIncrementalScan { progress ->
+            repository.runIncrementalScan { progress ->
                 setProgressAsync(
                     workDataOf(
                         KEY_SCANNED to progress.scanned,

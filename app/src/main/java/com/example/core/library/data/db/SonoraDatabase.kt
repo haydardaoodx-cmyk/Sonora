@@ -5,9 +5,6 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 @Database(
     entities = [
@@ -62,23 +59,25 @@ abstract class SonoraDatabase : RoomDatabase() {
         )
 
         fun build(context: Context): SonoraDatabase {
-            lateinit var instance: SonoraDatabase
-            instance = Room.databaseBuilder(
+            return Room.databaseBuilder(
                 context.applicationContext,
                 SonoraDatabase::class.java,
                 DB_NAME
             )
                 .addMigrations(SonoraMigrations.MIGRATION_1_2, SonoraPhaseMigrations.MIGRATION_2_3)
+                .fallbackToDestructiveMigrationOnDowngrade(false)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
-                        CoroutineScope(Dispatchers.IO).launch {
-                            instance.tagAndMoodDao().insertMoods(builtInMoods())
+                        builtInMoods().forEach { m ->
+                            db.execSQL(
+                                "INSERT OR IGNORE INTO moods (name, iconKey, colorArgb, isBuiltIn) VALUES (?, ?, ?, ?)",
+                                arrayOf<Any>(m.name, m.iconKey, m.colorArgb, if (m.isBuiltIn) 1 else 0)
+                            )
                         }
                     }
                 })
                 .build()
-            return instance
         }
 
         fun buildInMemory(context: Context): SonoraDatabase {

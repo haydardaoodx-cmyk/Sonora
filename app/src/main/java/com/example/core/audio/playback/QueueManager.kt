@@ -52,7 +52,10 @@ data class QueueItem(
     val formatExtension: String,
     val durationMs: Long,
     val sampleRateHz: Int?,
-    val bitrateKbps: Int?
+    val bitrateKbps: Int?,
+    val year: Int? = null,
+    val dateAddedEpochSec: Long = 0L,
+    val lastModifiedMs: Long = 0L
 ) {
     fun toEntity(position: Int) = PlaybackQueueItemEntity(
         position = position,
@@ -83,7 +86,7 @@ data class QueueItem(
         albumId = albumId,
         genre = "",
         composer = "",
-        year = null,
+        year = year,
         trackNumber = null,
         discNumber = null,
         durationMs = durationMs,
@@ -96,8 +99,8 @@ data class QueueItem(
         folderPath = "",
         folderName = "",
         filePath = filePath,
-        dateAddedEpochSec = 0L,
-        lastModifiedMs = 0L,
+        dateAddedEpochSec = dateAddedEpochSec,
+        lastModifiedMs = lastModifiedMs,
         fingerprint = fingerprint,
         normalizedSearchText = ""
     )
@@ -119,7 +122,10 @@ data class QueueItem(
                 formatExtension = track.formatExtension,
                 durationMs = track.durationMs,
                 sampleRateHz = track.sampleRateHz,
-                bitrateKbps = track.bitrateKbps
+                bitrateKbps = track.bitrateKbps,
+                year = track.year,
+                dateAddedEpochSec = track.dateAddedEpochSec,
+                lastModifiedMs = track.lastModifiedMs
             )
 
         fun fromEntity(entity: PlaybackQueueItemEntity): QueueItem {

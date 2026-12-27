@@ -9,8 +9,10 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.example.core.library.data.prefs.ScanSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.coroutineContext
 
 data class ScanProgress(
     val scanned: Int,
@@ -18,22 +20,74 @@ data class ScanProgress(
     val currentLabel: String
 )
 
+data class DiscoveredFolder(
+    val folderPath: String,
+    val folderName: String,
+    val trackCount: Int
+)
+
 /**
  * Real Android MediaStore audio scanner with scoped storage support,
- * .nomedia detection, partial byte fingerprinting, and honest unreadable-file logging.
+ * fast pre-scan folder discovery, recording/short-clip filtering,
+ * sanitized metadata (never displaying raw numbers as artist names),
+ * and cooperative performance tuning for 10,000+ tracks.
  */
 class MediaStoreScanner(private val context: Context) {
+
+    /**
+     * Lightweight MediaStore query returning audio folders and track counts
+     * without reading audio files — used during onboarding & folder settings.
+     */
+    suspend fun discoverAudioFolders(): List<DiscoveredFolder> = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val collection: Uri = audioCollectionUri()
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.DATA)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
+
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.MIME_TYPE} LIKE 'audio/%'"
+        val counts = linkedMapOf<String, Int>()
+
+        runCatching {
+            resolver.query(collection, projection, selection, null, null)?.use { cursor ->
+                val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else -1
+
+                while (cursor.moveToNext()) {
+                    coroutineContext.ensureActive()
+                    val dataPath = cursor.safeString(dataCol)
+                    val relPath = cursor.safeString(relCol)
+                    val folderPath = resolveFolderPath(relPath, dataPath)
+                    if (folderPath.isNotBlank()) {
+                        counts[folderPath] = (counts[folderPath] ?: 0) + 1
+                    }
+                }
+            }
+        }
+
+        counts.entries
+            .map { (path, count) ->
+                DiscoveredFolder(
+                    folderPath = path,
+                    folderName = path.substringAfterLast('/').ifBlank { "Music" },
+                    trackCount = count
+                )
+            }
+            .sortedWith(compareByDescending<DiscoveredFolder> { it.trackCount }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.folderName })
+    }
 
     suspend fun scanDeviceAudio(
         settings: ScanSettings,
         onProgress: (ScanProgress) -> Unit = {}
     ): Pair<List<ScannedAudioRecord>, Set<String>> = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        val collection: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        } else {
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        }
+        val collection: Uri = audioCollectionUri()
 
         val projection = buildList {
             add(MediaStore.Audio.Media._ID)
@@ -108,20 +162,25 @@ class MediaStoreScanner(private val context: Context) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
             } else -1
 
+            // Avoid opening 10,000+ audio files synchronously on huge libraries
+            val probeContentHeaders = total <= 1_500
+            val enrichRetrieverLimit = if (total <= 500) 200 else 50
             var index = 0
+
             while (cursor.moveToNext()) {
+                coroutineContext.ensureActive()
                 index++
                 val id = cursor.getLong(idCol)
                 val uri = ContentUris.withAppendedId(collection, id)
                 val displayName = cursor.safeString(displayCol).ifBlank { "audio_$id" }
                 val rawTitle = cursor.safeString(titleCol)
                 val title = rawTitle.ifBlank { displayName.substringBeforeLast('.') }
-                val artist = cursor.safeString(artistCol).cleanUnknown()
-                val albumArtist = cursor.safeString(albumArtistCol).cleanUnknown()
-                val album = cursor.safeString(albumCol).cleanUnknown()
+                val artist = sanitizeArtistName(cursor.safeString(artistCol))
+                val albumArtist = sanitizeArtistName(cursor.safeString(albumArtistCol), fallback = "")
+                val album = cleanUnknownLabel(cursor.safeString(albumCol))
                 val albumId = if (albumIdCol >= 0 && !cursor.isNull(albumIdCol)) cursor.getLong(albumIdCol) else null
-                val genre = cursor.safeString(genreCol).cleanUnknown()
-                val composer = cursor.safeString(composerCol).cleanUnknown()
+                val genre = cleanUnknownLabel(cursor.safeString(genreCol))
+                val composer = cleanUnknownLabel(cursor.safeString(composerCol))
                 val year = if (yearCol >= 0 && !cursor.isNull(yearCol)) cursor.getInt(yearCol).takeIf { it > 0 } else null
                 val rawTrack = if (trackCol >= 0 && !cursor.isNull(trackCol)) cursor.getInt(trackCol) else 0
                 val trackNumber = (rawTrack % 1000).takeIf { it > 0 }
@@ -129,20 +188,16 @@ class MediaStoreScanner(private val context: Context) {
                 val discNumber = if (discCol >= 0 && !cursor.isNull(discCol)) {
                     cursor.getInt(discCol).takeIf { it > 0 } ?: discFromTrack
                 } else discFromTrack
-                val durationMs = if (durationCol >= 0 && !cursor.isNull(durationCol)) cursor.getLong(durationCol) else 0L
-                val sizeBytes = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
+                val durationMs = if (durationCol >= 0 && !cursor.isNull(durationCol)) cursor.getLong(durationCol).coerceAtLeast(0L) else 0L
+                val sizeBytes = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
                 val mimeType = cursor.safeString(mimeCol).ifBlank { "audio/*" }
                 val ext = displayName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
                     .ifBlank { mimeType.substringAfter('/', "").lowercase() }
-                val dateAdded = if (addedCol >= 0 && !cursor.isNull(addedCol)) cursor.getLong(addedCol) else 0L
-                val modifiedMs = if (modifiedCol >= 0 && !cursor.isNull(modifiedCol)) cursor.getLong(modifiedCol) * 1000L else 0L
+                val dateAdded = if (addedCol >= 0 && !cursor.isNull(addedCol)) cursor.getLong(addedCol).coerceAtLeast(0L) else 0L
+                val modifiedMs = if (modifiedCol >= 0 && !cursor.isNull(modifiedCol)) cursor.getLong(modifiedCol).coerceAtLeast(0L) * 1000L else 0L
                 val dataPath = cursor.safeString(dataCol)
                 val relPath = cursor.safeString(relCol)
-                val folderPath = when {
-                    relPath.isNotBlank() -> relPath.trimEnd('/')
-                    dataPath.isNotBlank() -> File(dataPath).parent ?: ""
-                    else -> ""
-                }
+                val folderPath = resolveFolderPath(relPath, dataPath)
                 val folderName = folderPath.substringAfterLast('/').ifBlank { "Music" }
 
                 if (settings.respectNoMedia && folderPath.isNotBlank() && checkedFolders.add(folderPath)) {
@@ -158,23 +213,23 @@ class MediaStoreScanner(private val context: Context) {
                 var unreadable = false
                 var sampleBytes: ByteArray? = null
 
-                // Read a lightweight 4 KB content header for accurate fingerprinting across moves/renames
-                try {
-                    resolver.openInputStream(uri)?.use { stream ->
-                        val buffer = ByteArray(4096)
-                        val read = stream.read(buffer)
-                        if (read > 0) {
-                            sampleBytes = if (read == buffer.size) buffer else buffer.copyOf(read)
-                        } else {
-                            unreadable = true
+                if (probeContentHeaders && sizeBytes > 0L) {
+                    try {
+                        resolver.openInputStream(uri)?.use { stream ->
+                            val buffer = ByteArray(4096)
+                            val read = stream.read(buffer)
+                            if (read > 0) {
+                                sampleBytes = if (read == buffer.size) buffer else buffer.copyOf(read)
+                            } else {
+                                unreadable = true
+                            }
                         }
+                    } catch (_: Exception) {
+                        unreadable = true
                     }
-                } catch (_: Exception) {
-                    unreadable = true
                 }
 
-                // Enrich lossless/unusual formats with sample rate & bitrate when MediaStore omits them
-                if (!unreadable && (bitrateKbps == null || sampleRateHz == null) && index <= 250) {
+                if (!unreadable && (bitrateKbps == null || sampleRateHz == null) && index <= enrichRetrieverLimit) {
                     val retriever = MediaMetadataRetriever()
                     try {
                         retriever.setDataSource(context, uri)
@@ -187,12 +242,9 @@ class MediaStoreScanner(private val context: Context) {
                                 ?.toIntOrNull()?.takeIf { it > 0 }
                         }
                     } catch (_: Exception) {
-                        // Leave metadata null honestly rather than guessing values
+                        // Leave unavailable metadata null rather than guessing
                     } finally {
-                        try {
-                            retriever.release()
-                        } catch (_: Exception) {
-                        }
+                        runCatching { retriever.release() }
                     }
                 }
 
@@ -236,13 +288,26 @@ class MediaStoreScanner(private val context: Context) {
                     )
                 )
 
-                if (index == 1 || index == total || index % 10 == 0) {
+                if (index == 1 || index == total || index % 25 == 0) {
                     onProgress(ScanProgress(scanned = index, total = total, currentLabel = title))
                 }
             }
         }
 
         records to noMediaFolders
+    }
+
+    private fun audioCollectionUri(): Uri =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+
+    private fun resolveFolderPath(relPath: String, dataPath: String): String = when {
+        relPath.isNotBlank() -> relPath.trimEnd('/')
+        dataPath.isNotBlank() -> File(dataPath).parent ?: ""
+        else -> ""
     }
 
     private fun hasNoMediaMarker(dataPath: String, relPath: String): Boolean {
@@ -262,6 +327,32 @@ class MediaStoreScanner(private val context: Context) {
     private fun android.database.Cursor.safeString(index: Int): String =
         if (index >= 0 && !isNull(index)) getString(index).orEmpty().trim() else ""
 
-    private fun String.cleanUnknown(): String =
-        if (equals("<unknown>", ignoreCase = true) || equals("unknown", ignoreCase = true)) "" else this
+    companion object {
+        const val UNKNOWN_ARTIST = "Unknown artist"
+
+        /**
+         * Ensures artist names are human-readable and never raw numeric MediaStore IDs or placeholders.
+         */
+        fun sanitizeArtistName(raw: String?, fallback: String = UNKNOWN_ARTIST): String {
+            val cleaned = cleanUnknownLabel(raw)
+            if (cleaned.isEmpty()) return fallback
+            val stripped = cleaned.filterNot { it.isWhitespace() || it == '-' || it == '_' }
+            if (stripped.isNotEmpty() && stripped.all(Char::isDigit)) {
+                return fallback
+            }
+            return cleaned
+        }
+
+        fun cleanUnknownLabel(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            return when {
+                trimmed.isEmpty() -> ""
+                trimmed.equals("<unknown>", ignoreCase = true) -> ""
+                trimmed.equals("unknown", ignoreCase = true) -> ""
+                trimmed.equals("unknown artist", ignoreCase = true) -> ""
+                trimmed.equals("null", ignoreCase = true) -> ""
+                else -> trimmed
+            }
+        }
+    }
 }
