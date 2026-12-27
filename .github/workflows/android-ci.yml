@@ -37,6 +37,10 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+          gradle-home-cache-cleanup: true
+          cache-provider: basic
 
       - name: Accept Android SDK licenses & install SDK 37
         shell: bash
@@ -100,10 +104,10 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run unit & Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --build-cache --stacktrace
 
       - name: Build Release APK & AAB
-        run: ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+        run: ./gradlew :app:assembleRelease :app:bundleRelease --build-cache --stacktrace
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v7

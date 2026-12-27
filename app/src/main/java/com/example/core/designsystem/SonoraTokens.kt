@@ -295,13 +295,139 @@ data class ShapeTargets(
     }
 }
 
+enum class SongCardStyle(val id: String, val label: String) {
+    STANDARD("standard", "Standard"),
+    COMPACT("compact", "Compact"),
+    ARTWORK_LARGE("artwork_large", "Large Art"),
+    MINIMAL("minimal", "Minimal"),
+    CARD_ELEVATED("card_elevated", "Elevated"),
+    EDITORIAL("editorial", "Editorial"),
+    TRACK_NUMBERED("track_numbered", "Numbered"),
+    WAVEFORM_STRIP("waveform_strip", "Waveform");
+
+    companion object {
+        fun fromId(id: String): SongCardStyle =
+            entries.firstOrNull { it.id == id } ?: STANDARD
+    }
+}
+
+@Immutable
+data class SongCardConfig(
+    val style: SongCardStyle = SongCardStyle.STANDARD,
+    val artworkSizeDp: Float = 50f,
+    val showArtwork: Boolean = true,
+    val showArtist: Boolean = true,
+    val showAlbum: Boolean = true,
+    val showDuration: Boolean = true,
+    val showYear: Boolean = false,
+    val showQualityBadge: Boolean = true,
+    val showBitrate: Boolean = false,
+    val showTrackNumber: Boolean = false,
+    val showFavorite: Boolean = false,
+    val showAccentBar: Boolean = true,
+    val showDivider: Boolean = false
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("style", style.id)
+        put("artworkSizeDp", artworkSizeDp.toDouble())
+        put("showArtwork", showArtwork)
+        put("showArtist", showArtist)
+        put("showAlbum", showAlbum)
+        put("showDuration", showDuration)
+        put("showYear", showYear)
+        put("showQualityBadge", showQualityBadge)
+        put("showBitrate", showBitrate)
+        put("showTrackNumber", showTrackNumber)
+        put("showFavorite", showFavorite)
+        put("showAccentBar", showAccentBar)
+        put("showDivider", showDivider)
+    }
+
+    companion object {
+        fun fromJsonObject(o: JSONObject?): SongCardConfig {
+            if (o == null) return SongCardConfig()
+            return SongCardConfig(
+                style = SongCardStyle.fromId(o.optString("style", SongCardStyle.STANDARD.id)),
+                artworkSizeDp = o.optDouble("artworkSizeDp", 50.0).toFloat().coerceIn(36f, 76f),
+                showArtwork = o.optBoolean("showArtwork", true),
+                showArtist = o.optBoolean("showArtist", true),
+                showAlbum = o.optBoolean("showAlbum", true),
+                showDuration = o.optBoolean("showDuration", true),
+                showYear = o.optBoolean("showYear", false),
+                showQualityBadge = o.optBoolean("showQualityBadge", true),
+                showBitrate = o.optBoolean("showBitrate", false),
+                showTrackNumber = o.optBoolean("showTrackNumber", false),
+                showFavorite = o.optBoolean("showFavorite", false),
+                showAccentBar = o.optBoolean("showAccentBar", true),
+                showDivider = o.optBoolean("showDivider", false)
+            )
+        }
+    }
+}
+
+enum class BackgroundLayerStyle(val id: String, val label: String) {
+    SOLID("solid", "Solid"),
+    ART_GRADIENT("art_gradient", "Art Gradient"),
+    AURORA("aurora", "Aurora"),
+    LIQUID_MESH("liquid_mesh", "Liquid Mesh"),
+    VINYL_GROOVES("vinyl_grooves", "Vinyl Grooves"),
+    NEBULA("nebula", "Nebula"),
+    EQUALIZER_GLOW("equalizer_glow", "EQ Glow"),
+    STARFIELD("starfield", "Starfield"),
+    PRISM_WAVES("prism_waves", "Prism Waves"),
+    GRAIN_PAPER("grain_paper", "Grain Paper"),
+    BOKEH_LIGHTS("bokeh_lights", "Bokeh"),
+    TOPOGRAPHY("topography", "Topography"),
+    RADAR_RIPPLES("radar_ripples", "Sonar"),
+    KALEIDO_SHAPES("kaleido_shapes", "Kaleido");
+
+    companion object {
+        fun fromId(id: String): BackgroundLayerStyle =
+            entries.firstOrNull { it.id == id } ?: ART_GRADIENT
+    }
+}
+
+enum class BlurStyle(
+    val id: String,
+    val label: String,
+    val radiusScale: Float,
+    val tintBoost: Float,
+    val showGrain: Boolean = false,
+    val showRimBorder: Boolean = false
+) {
+    NONE("none", "Crisp", 0f, 0.94f),
+    SOFT_FROST("soft_frost", "Soft Frost", 0.7f, 0.76f),
+    DEEP_GLASS("deep_glass", "Deep Glass", 1.35f, 0.60f),
+    ACRYLIC("acrylic", "Acrylic", 1.1f, 0.68f, showGrain = true),
+    DARK_SMOKE("dark_smoke", "Smoke", 1.0f, 0.84f),
+    TINTED_CHROMA("tinted_chroma", "Chroma", 0.95f, 0.66f),
+    CRYSTAL_EDGE("crystal_edge", "Crystal", 0.85f, 0.64f, showRimBorder = true),
+    ADAPTIVE_HALO("adaptive_halo", "Halo", 1.5f, 0.70f);
+
+    companion object {
+        fun fromId(id: String): BlurStyle =
+            entries.firstOrNull { it.id == id } ?: SOFT_FROST
+    }
+}
+
 enum class NowPlayingLayout(val id: String, val label: String) {
     CLASSIC("classic", "Classic"),
     IMMERSIVE("immersive", "Immersive"),
     VINYL("vinyl", "Vinyl"),
     CASSETTE("cassette", "Cassette"),
     MINIMAL("minimal", "Minimal"),
-    LYRICS_FIRST("lyrics_first", "Lyrics")
+    LYRICS_FIRST("lyrics_first", "Lyrics"),
+    SPLIT_CARD("split_card", "Split Card"),
+    POSTER_EDITORIAL("poster_editorial", "Poster"),
+    CIRCLE_DIAL("circle_dial", "Circle Dial"),
+    QUEUE_PEEK("queue_peek", "Queue Peek"),
+    WAVEFORM_HERO("waveform_hero", "Waveform"),
+    FLOATING_DOCK("floating_dock", "Float Dock");
+
+    companion object {
+        fun fromId(id: String): NowPlayingLayout =
+            entries.firstOrNull { it.id == id } ?: CLASSIC
+    }
 }
 
 enum class SeekBarStyle(val id: String, val label: String) {
@@ -486,7 +612,10 @@ data class ThemeConfig(
     val gestureSwipeDown: GestureAction = GestureAction.COLLAPSE,
     val gestureSwipeUp: GestureAction = GestureAction.OPEN_QUEUE,
     val gestureDoubleTapSides: GestureAction = GestureAction.SEEK_10,
-    val gestureLongPressArt: GestureAction = GestureAction.QUICK_INFO
+    val gestureLongPressArt: GestureAction = GestureAction.QUICK_INFO,
+    val songCardConfig: SongCardConfig = SongCardConfig(),
+    val backgroundLayer: BackgroundLayerStyle = BackgroundLayerStyle.ART_GRADIENT,
+    val blurStyle: BlurStyle = BlurStyle.SOFT_FROST
 ) {
     fun toJson(): String = JSONObject().apply {
         put("themeMode", themeMode.id)
@@ -522,6 +651,9 @@ data class ThemeConfig(
         put("gestureSwipeUp", gestureSwipeUp.id)
         put("gestureDoubleTapSides", gestureDoubleTapSides.id)
         put("gestureLongPressArt", gestureLongPressArt.id)
+        put("songCardConfig", songCardConfig.toJsonObject())
+        put("backgroundLayer", backgroundLayer.id)
+        put("blurStyle", blurStyle.id)
     }.toString(2)
 
     companion object {
@@ -551,7 +683,7 @@ data class ThemeConfig(
                 animationSpeed = o.optDouble("animationSpeed", 1.0).toFloat().coerceIn(0f, 1.5f),
                 reduceMotion = o.optBoolean("reduceMotion", false),
                 hapticsEnabled = o.optBoolean("hapticsEnabled", true),
-                nowPlayingLayout = NowPlayingLayout.entries.firstOrNull { it.id == o.optString("nowPlayingLayout") } ?: NowPlayingLayout.CLASSIC,
+                nowPlayingLayout = NowPlayingLayout.fromId(o.optString("nowPlayingLayout", NowPlayingLayout.CLASSIC.id)),
                 seekBarStyle = SeekBarStyle.entries.firstOrNull { it.id == o.optString("seekBarStyle") } ?: SeekBarStyle.WAVY,
                 visualizerMode = VisualizerMode.entries.firstOrNull { it.id == o.optString("visualizerMode") } ?: VisualizerMode.BARS,
                 visualizerSensitivity = o.optDouble("visualizerSensitivity", 1.0).toFloat().coerceIn(0.4f, 2.0f),
@@ -560,7 +692,10 @@ data class ThemeConfig(
                 gestureSwipeDown = GestureAction.entries.firstOrNull { it.id == o.optString("gestureSwipeDown") } ?: GestureAction.COLLAPSE,
                 gestureSwipeUp = GestureAction.entries.firstOrNull { it.id == o.optString("gestureSwipeUp") } ?: GestureAction.OPEN_QUEUE,
                 gestureDoubleTapSides = GestureAction.entries.firstOrNull { it.id == o.optString("gestureDoubleTapSides") } ?: GestureAction.SEEK_10,
-                gestureLongPressArt = GestureAction.entries.firstOrNull { it.id == o.optString("gestureLongPressArt") } ?: GestureAction.QUICK_INFO
+                gestureLongPressArt = GestureAction.entries.firstOrNull { it.id == o.optString("gestureLongPressArt") } ?: GestureAction.QUICK_INFO,
+                songCardConfig = SongCardConfig.fromJsonObject(o.optJSONObject("songCardConfig")),
+                backgroundLayer = BackgroundLayerStyle.fromId(o.optString("backgroundLayer", BackgroundLayerStyle.ART_GRADIENT.id)),
+                blurStyle = BlurStyle.fromId(o.optString("blurStyle", BlurStyle.SOFT_FROST.id))
             )
         }.getOrNull()
     }

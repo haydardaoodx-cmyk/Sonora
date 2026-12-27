@@ -366,9 +366,19 @@ fun ThemeStudioScreen(
                 }
             }
 
-            // 5. Now Playing Layout, Seek Style, Visualizer & Element Editor
+            // 4b. Stage B: Song Card Designer
             item {
-                StudioSectionCard("Now Playing") {
+                StudioSectionCard("Song Card Designer") {
+                    SongCardDesignerSection(
+                        config = themeConfig.songCardConfig,
+                        onChange = { next -> onUpdateTheme { it.copy(songCardConfig = next) } }
+                    )
+                }
+            }
+
+            // 5. Now Playing Layout (12 Layouts), Seek Style, Visualizer & Element Editor
+            item {
+                StudioSectionCard("Now Playing (12 Layouts)") {
                     Text("Layout", style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NowPlayingLayout.entries.forEach { layout ->
@@ -421,12 +431,26 @@ fun ThemeStudioScreen(
                 }
             }
 
-            // 6. Blur & Glass
+            // 6. Stage D: 14 Animated Backgrounds & 8 Blur / Glass Styles
             item {
-                StudioSectionCard("Blur & Glass") {
+                StudioSectionCard("Backgrounds (14) & Blur (8)") {
+                    Text("Animated Background Layer", style = MaterialTheme.typography.titleSmall)
+                    BackgroundLayerPicker(
+                        selected = themeConfig.backgroundLayer,
+                        blurStyle = themeConfig.blurStyle,
+                        reduceMotion = themeConfig.reduceMotion,
+                        animationSpeed = themeConfig.animationSpeed,
+                        onSelect = { bg -> onUpdateTheme { it.copy(backgroundLayer = bg) } }
+                    )
+                    Text("Blur & Glass Style", style = MaterialTheme.typography.titleSmall)
+                    BlurStylePicker(
+                        selected = themeConfig.blurStyle,
+                        onSelect = { bs -> onUpdateTheme { it.copy(blurStyle = bs) } }
+                    )
                     Text(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Real RenderEffect blur active (auto-falls back in Battery Saver)."
-                        else "Android < 12 detected: using clean translucent tonal fallback automatically.",
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "AGSL RuntimeShader + RenderEffect active (auto-falls back in Battery Saver)."
+                        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Real RenderEffect blur + Canvas shaders active."
+                        else "Android < 12 detected: using clean translucent Canvas fallback automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

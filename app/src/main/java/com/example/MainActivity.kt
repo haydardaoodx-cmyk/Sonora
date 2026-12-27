@@ -393,7 +393,12 @@ fun SonoraAppShell(
                         }
                     },
                     onOpenLecture = { showLectureSheet = true },
-                    onOpenRingtone = { showRingtoneSheet = true }
+                    onOpenRingtone = { showRingtoneSheet = true },
+                    onMetadataSearch = { query ->
+                        viewModel.onSearchQueryChanged(query)
+                        subDestination = SubDestination.NONE
+                        currentTab = TopDestination.SEARCH
+                    }
                 )
             } else {
                 val animatedVisibilityScope = this
@@ -609,6 +614,10 @@ fun SonoraAppShell(
                                         onOpenTagEditor = { seed ->
                                             tagEditorSeedTracks = seed
                                             subDestination = SubDestination.TAG_EDITOR
+                                        },
+                                        onMetadataSearch = { query ->
+                                            viewModel.onSearchQueryChanged(query)
+                                            currentTab = TopDestination.SEARCH
                                         },
                                         modifier = contentModifier
                                     )

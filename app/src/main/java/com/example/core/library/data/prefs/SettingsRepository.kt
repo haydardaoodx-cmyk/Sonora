@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.designsystem.BackgroundLayerStyle
+import com.example.core.designsystem.BlurStyle
 import com.example.core.designsystem.ColorSource
 import com.example.core.designsystem.ExpressiveIntensity
 import com.example.core.designsystem.FontPreset
@@ -20,6 +22,7 @@ import com.example.core.designsystem.PaletteStyle
 import com.example.core.designsystem.SeedPalette
 import com.example.core.designsystem.SeekBarStyle
 import com.example.core.designsystem.ShapeTargets
+import com.example.core.designsystem.SongCardConfig
 import com.example.core.designsystem.ThemeConfig
 import com.example.core.designsystem.ThemeMode
 import com.example.core.designsystem.VisualizerMode
@@ -120,6 +123,9 @@ class SettingsRepository(private val context: Context) {
         val GESTURE_SWIPE_UP = stringPreferencesKey("gesture_swipe_up")
         val GESTURE_DOUBLE_TAP = stringPreferencesKey("gesture_double_tap")
         val GESTURE_LONG_PRESS = stringPreferencesKey("gesture_long_press")
+        val SONG_CARD_JSON = stringPreferencesKey("song_card_json")
+        val BACKGROUND_LAYER = stringPreferencesKey("background_layer")
+        val BLUR_STYLE = stringPreferencesKey("blur_style")
 
         // Scanner
         val INCLUDED_FOLDERS = stringSetPreferencesKey("included_folders")
@@ -212,7 +218,12 @@ class SettingsRepository(private val context: Context) {
             gestureSwipeDown = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_SWIPE_DOWN] } ?: GestureAction.COLLAPSE,
             gestureSwipeUp = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_SWIPE_UP] } ?: GestureAction.OPEN_QUEUE,
             gestureDoubleTapSides = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_DOUBLE_TAP] } ?: GestureAction.SEEK_10,
-            gestureLongPressArt = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_LONG_PRESS] } ?: GestureAction.QUICK_INFO
+            gestureLongPressArt = GestureAction.entries.firstOrNull { it.id == prefs[Keys.GESTURE_LONG_PRESS] } ?: GestureAction.QUICK_INFO,
+            songCardConfig = prefs[Keys.SONG_CARD_JSON]?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { SongCardConfig.fromJsonObject(JSONObject(raw)) }.getOrNull()
+            } ?: SongCardConfig(),
+            backgroundLayer = BackgroundLayerStyle.fromId(prefs[Keys.BACKGROUND_LAYER] ?: BackgroundLayerStyle.ART_GRADIENT.id),
+            blurStyle = BlurStyle.fromId(prefs[Keys.BLUR_STYLE] ?: BlurStyle.SOFT_FROST.id)
         )
     }
 
@@ -308,6 +319,9 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.GESTURE_SWIPE_UP] = updated.gestureSwipeUp.id
             prefs[Keys.GESTURE_DOUBLE_TAP] = updated.gestureDoubleTapSides.id
             prefs[Keys.GESTURE_LONG_PRESS] = updated.gestureLongPressArt.id
+            prefs[Keys.SONG_CARD_JSON] = updated.songCardConfig.toJsonObject().toString()
+            prefs[Keys.BACKGROUND_LAYER] = updated.backgroundLayer.id
+            prefs[Keys.BLUR_STYLE] = updated.blurStyle.id
         }
     }
 
@@ -323,7 +337,8 @@ class SettingsRepository(private val context: Context) {
                 Keys.REDUCE_MOTION, Keys.HAPTICS_ENABLED, Keys.NP_LAYOUT, Keys.SEEK_STYLE,
                 Keys.VISUALIZER_MODE, Keys.VISUALIZER_SENS, Keys.HIDDEN_NP_ELEMENTS,
                 Keys.GESTURE_SWIPE_ART, Keys.GESTURE_SWIPE_DOWN, Keys.GESTURE_SWIPE_UP,
-                Keys.GESTURE_DOUBLE_TAP, Keys.GESTURE_LONG_PRESS
+                Keys.GESTURE_DOUBLE_TAP, Keys.GESTURE_LONG_PRESS,
+                Keys.SONG_CARD_JSON, Keys.BACKGROUND_LAYER, Keys.BLUR_STYLE
             ).forEach { prefs.remove(it) }
         }
     }

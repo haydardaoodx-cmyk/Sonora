@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,23 +70,27 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.SonoraShapes
+import com.example.core.designsystem.SonoraTheme
 import com.example.core.library.data.db.AlbumSummary
 import com.example.core.library.data.db.ArtistSummary
 import com.example.core.library.data.db.PlaylistFolderEntity
 import com.example.core.library.data.db.PlaylistMetaEntity
 import com.example.core.library.data.db.PlaylistSummary
 import com.example.core.library.data.db.TrackEntity
+import com.example.core.library.data.db.TrackPersonalStateEntity
 import com.example.core.library.playlists.PlaylistFileFormat
 import com.example.core.ui.FormatUtils
 import com.example.core.ui.SonoraArtwork
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AlbumDetailSheet(
     album: AlbumSummary,
     albumTracks: List<TrackEntity>,
     onPlayFromList: (List<TrackEntity>, Int) -> Unit,
+    onMetadataClick: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -94,6 +100,11 @@ fun AlbumDetailSheet(
     val byDisc = remember(sorted) { sorted.groupBy { it.discNumber ?: 1 } }
     val rep = sorted.firstOrNull()
     val formats = remember(sorted) { sorted.map { it.formatExtension.uppercase() }.distinct().filter { it.isNotBlank() } }
+    val genres = remember(sorted) { sorted.map { it.genre }.distinct().filter { it.isNotBlank() }.take(4) }
+    val tokens = SonoraTheme.tokens
+    val artShape = remember(tokens.themeConfig.shapeTargets.albumArt, tokens.themeConfig.cornerScale) {
+        SonoraShapes.shapeFor(tokens.themeConfig.shapeTargets.albumArt, tokens.themeConfig.cornerScale)
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -112,17 +123,19 @@ fun AlbumDetailSheet(
                     filePath = rep?.filePath,
                     albumId = rep?.albumId,
                     contentDescription = album.album,
-                    shape = MaterialTheme.shapes.large,
+                    shape = artShape,
                     iconSize = 36.dp,
                     maxDecodePx = 384,
-                    modifier = Modifier.size(88.dp)
+                    modifier = Modifier.size(92.dp)
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(album.album, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val artistText = album.albumArtist.ifBlank { "Various Artists" }
                     Text(
-                        album.albumArtist.ifBlank { "Various Artists" },
+                        artistText,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (onMetadataClick != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = if (onMetadataClick != null) Modifier.clickable { onDismiss(); onMetadataClick(artistText) } else Modifier
                     )
                     Text(
                         listOfNotNull(
@@ -132,8 +145,21 @@ fun AlbumDetailSheet(
                             formats.joinToString("/")
                         ).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+            if (onMetadataClick != null && (genres.isNotEmpty() || album.maxYear != null || formats.isNotEmpty())) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    album.maxYear?.let { y ->
+                        AssistChip(onClick = { onDismiss(); onMetadataClick(y.toString()) }, label = { Text(y.toString()) })
+                    }
+                    genres.forEach { g ->
+                        AssistChip(onClick = { onDismiss(); onMetadataClick(g) }, label = { Text(g) })
+                    }
+                    formats.forEach { f ->
+                        AssistChip(onClick = { onDismiss(); onMetadataClick(f) }, label = { Text(f) })
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -205,73 +231,221 @@ fun AlbumDetailSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ArtistDetailSheet(
     artist: ArtistSummary,
     artistTracks: List<TrackEntity>,
+    personalByFp: Map<String, TrackPersonalStateEntity> = emptyMap(),
     onPlayFromList: (List<TrackEntity>, Int) -> Unit,
+    onMetadataClick: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val tokens = SonoraTheme.tokens
+    val artistShape = remember(tokens.themeConfig.shapeTargets.artistImage, tokens.themeConfig.cornerScale) {
+        SonoraShapes.shapeFor(tokens.themeConfig.shapeTargets.artistImage, tokens.themeConfig.cornerScale)
+    }
     val albums = remember(artistTracks) {
         artistTracks.groupBy { it.album.ifBlank { "Singles" } }.entries.sortedBy { it.key.lowercase() }
     }
+    val totalDurationMs = remember(artistTracks) { artistTracks.sumOf { it.durationMs } }
+    val totalPlays = remember(artistTracks, personalByFp) {
+        artistTracks.sumOf { personalByFp[it.fingerprint]?.playCount ?: 0 }
+    }
+    val yearRange = remember(artistTracks) {
+        val years = artistTracks.mapNotNull { it.year }.filter { it > 0 }
+        when {
+            years.isEmpty() -> null
+            years.min() == years.max() -> years.min().toString()
+            else -> "${years.min()}–${years.max()}"
+        }
+    }
+    val genres = remember(artistTracks) {
+        artistTracks.map { it.genre }.filter { it.isNotBlank() }.distinct().take(5)
+    }
+    val formats = remember(artistTracks) {
+        artistTracks.map { it.formatExtension.uppercase() }.filter { it.isNotBlank() }.distinct().take(4)
+    }
+    val topTracks = remember(artistTracks, personalByFp) {
+        artistTracks.sortedByDescending { personalByFp[it.fingerprint]?.playCount ?: 0 }.take(5)
+    }
+    val rep = artistTracks.firstOrNull()
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(artist.name, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "${artist.albumCount} albums · ${artistTracks.size} tracks",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = { onPlayFromList(artistTracks, 0); onDismiss() },
-                    modifier = Modifier.weight(1f)
+            // Rich Hero Header
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Play All")
-                }
-                OutlinedButton(
-                    onClick = { onPlayFromList(artistTracks.shuffled(), 0); onDismiss() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.Shuffle, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Shuffle")
-                }
-            }
-            LazyColumn(modifier = Modifier.height(340.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                albums.forEach { (albumName, tracks) ->
-                    item(key = "hdr_$albumName") {
+                    SonoraArtwork(
+                        contentUri = rep?.contentUri,
+                        filePath = rep?.filePath,
+                        albumId = rep?.albumId,
+                        contentDescription = artist.name,
+                        shape = artistShape,
+                        iconSize = 36.dp,
+                        maxDecodePx = 320,
+                        modifier = Modifier.size(86.dp)
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(artist.name, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "$albumName (${tracks.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 6.dp)
+                            listOfNotNull(
+                                "${albums.size} albums",
+                                "${artistTracks.size} tracks",
+                                yearRange
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    items(tracks, key = { it.id }) { track ->
-                        val idx = artistTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { onPlayFromList(artistTracks, idx); onDismiss() }
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(track.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(FormatUtils.formatDuration(track.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            // Stats Strip
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    ArtistStatPill("Runtime", FormatUtils.formatDuration(totalDurationMs), Modifier.weight(1f))
+                    ArtistStatPill("Plays", totalPlays.toString(), Modifier.weight(1f))
+                    ArtistStatPill("Formats", formats.joinToString("/").ifBlank { "–" }, Modifier.weight(1f))
+                }
+            }
+
+            // Tappable genre / format chips
+            if (onMetadataClick != null && (genres.isNotEmpty() || formats.isNotEmpty())) {
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        genres.forEach { g ->
+                            AssistChip(onClick = { onDismiss(); onMetadataClick(g) }, label = { Text(g) })
+                        }
+                        formats.forEach { f ->
+                            AssistChip(onClick = { onDismiss(); onMetadataClick(f) }, label = { Text(f) })
                         }
                     }
                 }
             }
+
+            // Actions
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { onPlayFromList(artistTracks, 0); onDismiss() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Play All")
+                    }
+                    OutlinedButton(
+                        onClick = { onPlayFromList(artistTracks.shuffled(), 0); onDismiss() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Shuffle, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Shuffle")
+                    }
+                }
+            }
+
+            if (totalPlays > 0 && topTracks.isNotEmpty()) {
+                item {
+                    Text("Top Played", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                items(topTracks, key = { "top_${it.id}" }) { track ->
+                    val idx = artistTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                    val plays = personalByFp[track.fingerprint]?.playCount ?: 0
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { onPlayFromList(artistTracks, idx); onDismiss() }
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.album.ifBlank { "Single" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                        Text("$plays plays", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            albums.forEach { (albumName, tracks) ->
+                val albumRep = tracks.firstOrNull()
+                item(key = "hdr_$albumName") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clickable {
+                                    if (onMetadataClick != null) { onDismiss(); onMetadataClick(albumName) }
+                                    else onPlayFromList(tracks, 0)
+                                }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SonoraArtwork(
+                                contentUri = albumRep?.contentUri,
+                                filePath = albumRep?.filePath,
+                                albumId = albumRep?.albumId,
+                                contentDescription = albumName,
+                                shape = MaterialTheme.shapes.small,
+                                iconSize = 18.dp,
+                                maxDecodePx = 144,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(albumName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${tracks.size} tracks · ${FormatUtils.formatDuration(tracks.sumOf { it.durationMs })}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                items(tracks, key = { it.id }) { track ->
+                    val idx = artistTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { onPlayFromList(artistTracks, idx); onDismiss() }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(track.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(FormatUtils.formatDuration(track.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistStatPill(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(value, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f), maxLines = 1)
         }
     }
 }

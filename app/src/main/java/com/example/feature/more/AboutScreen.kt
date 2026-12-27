@@ -148,6 +148,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
 
                 item {
+                    val ffmpegStatus = com.example.core.audio.codec.FfmpegDecoderSupport.detect()
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = MaterialTheme.shapes.large,
@@ -157,9 +158,19 @@ fun AboutScreen(onBack: () -> Unit) {
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Honest Scope & Limitations", style = MaterialTheme.typography.titleSmall)
+                            Text("Stages A–E & Decoder Status", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "DSP runs in pure Kotlin 32-bit float inside Media3's AudioSink (no C++/Oboe/FFmpeg native binaries bundled). Exotic codecs requiring native decoders (DSD DoP, APE, MPC, TTA, WMA, MOD, MIDI), convolution IR loading, Chromecast/DLNA, Wear OS companion, and live HTTP APIs (MusicBrainz, CoverArt, Last.fm/ListenBrainz, online lyrics) are intentionally excluded to stay reliable, lightweight, and strictly offline-first.",
+                                "Stage A (M3 Expressive theme, 20 palettes, 10 fonts, 36 shapes), Stage B (8 song card styles, 30 library tabs, sticky ASC/DESC sorting, rich artist pages, tappable metadata), Stage C (12 Now Playing layouts), and Stage D (14 animated AGSL/Canvas backgrounds + 8 blur/glass styles) are active.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "Stage E Decoder Status: ${ffmpegStatus.detail}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (ffmpegStatus.isFullyActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "Native FFmpeg cross-compilation (arm64-v8a / armeabi-v7a) requires Android NDK + CMake + FFmpeg source and is not bundled in this build container. Built-in Media3 decoders handle MP3, FLAC, WAV, AAC/M4A, Ogg Vorbis, Opus, and AMR.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
