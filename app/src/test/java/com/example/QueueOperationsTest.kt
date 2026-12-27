@@ -128,7 +128,14 @@ class QueueOperationsTest {
 
         assertEquals(SonoraRepeatMode.ALL, SonoraRepeatMode.OFF.next())
         assertEquals(SonoraRepeatMode.ONE, SonoraRepeatMode.ALL.next())
-        assertEquals(SonoraRepeatMode.OFF, SonoraRepeatMode.ONE.next())
+        assertEquals(SonoraRepeatMode.REPEAT_N, SonoraRepeatMode.ONE.next())
+        assertEquals(SonoraRepeatMode.STOP_AFTER_TRACK, SonoraRepeatMode.REPEAT_N.next())
+        assertEquals(SonoraRepeatMode.STOP_AFTER_QUEUE, SonoraRepeatMode.STOP_AFTER_TRACK.next())
+        assertEquals(SonoraRepeatMode.OFF, SonoraRepeatMode.STOP_AFTER_QUEUE.next())
         assertEquals(SonoraRepeatMode.ONE, SonoraRepeatMode.fromId("one"))
+        assertEquals(SonoraRepeatMode.REPEAT_N, SonoraRepeatMode.fromId("repeat_n"))
+        assertEquals(SonoraRepeatMode.STOP_AFTER_TRACK, SonoraRepeatMode.fromId("stop_after_track"))
+        assertEquals(SonoraRepeatMode.STOP_AFTER_QUEUE, SonoraRepeatMode.fromId("stop_after_queue"))
+        assertEquals(SonoraRepeatMode.OFF, SonoraRepeatMode.fromId("unknown"))
     }
 }
