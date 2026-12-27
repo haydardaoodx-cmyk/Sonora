@@ -30,17 +30,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.painter.Painter
 import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.asImage
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
 import coil3.decode.DataSource
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
 import coil3.key.Keyer
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.Options
 import coil3.size.pxOrElse
+import androidx.compose.foundation.Image
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -159,15 +167,23 @@ object AlbumArtResolver {
             ?: loadMediaStoreAlbumArt(context, albumId, maxSizePx)
     }
 
+    private fun accentCacheKey(contentUri: String?, albumId: Long?): String =
+        if (albumId != null && albumId > 0L) "album:$albumId" else "uri:${contentUri.orEmpty()}"
+
+    fun getCachedSeedColor(contentUri: String?, albumId: Long?): Color? {
+        val key = accentCacheKey(contentUri, albumId)
+        return accentCache.get(key)?.let { Color(it) }
+    }
+
     suspend fun extractSeedColor(
         context: Context,
         contentUri: String?,
         filePath: String?,
         albumId: Long?
     ): Color? = withContext(Dispatchers.IO) {
-        val key = "${contentUri.orEmpty()}|${albumId ?: -1L}"
+        val key = accentCacheKey(contentUri, albumId)
         accentCache.get(key)?.let { return@withContext Color(it) }
-        val tinyBitmap = loadBitmapDirect(context, contentUri, filePath, albumId, maxSizePx = 112)
+        val tinyBitmap = loadBitmapDirect(context, contentUri, filePath, albumId, maxSizePx = 128)
             ?: return@withContext null
         try {
             val extracted = extractAccentColor(tinyBitmap)
@@ -266,7 +282,38 @@ object AlbumArtResolver {
 }
 
 /**
- * Coil 3-powered artwork composable with sized downsampling, caching,
+ * Preloads the previous 2 and next 2 queue covers into Coil's memory & disk cache at
+ * Now Playing resolution, and extracts their accent colors ahead of time off the main thread.
+ */
+object ArtworkPreloader {
+    suspend fun preloadNeighbors(
+        context: Context,
+        items: List<Triple<String?, String?, Long?>>, // contentUri, filePath, albumId
+        currentIndex: Int,
+        nowPlayingPx: Int = 720
+    ) = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext
+        val loader = SingletonImageLoader.get(context.applicationContext)
+        val start = (currentIndex - 2).coerceAtLeast(0)
+        val end = (currentIndex + 2).coerceAtMost(items.lastIndex)
+        for (i in start..end) {
+            val (uri, path, albumId) = items[i]
+            val key = SonoraArtKey(uri, path, albumId, nowPlayingPx)
+            val request = ImageRequest.Builder(context.applicationContext)
+                .data(key)
+                .size(nowPlayingPx)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .build()
+            runCatching { loader.enqueue(request) }
+            runCatching { AlbumArtResolver.extractSeedColor(context.applicationContext, uri, path, albumId) }
+        }
+    }
+}
+
+/**
+ * Coil 3-powered artwork composable with sized downsampling, disk+memory caching,
+ * previous-frame retention (never flashes blank before the new image is ready),
  * graceful vinyl placeholder, and optional accent seed extraction.
  */
 @Composable
@@ -289,6 +336,8 @@ fun SonoraArtwork(
         ImageRequest.Builder(context)
             .data(artKey)
             .size(maxDecodePx)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
             .build()
     }
 
@@ -296,6 +345,14 @@ fun SonoraArtwork(
         LaunchedEffect(contentUri, filePath, albumId) {
             onAccentColor(AlbumArtResolver.extractSeedColor(context, contentUri, filePath, albumId))
         }
+    }
+
+    val painter = rememberAsyncImagePainter(model = request)
+    val state = painter.state.value
+    var lastSuccessPainter by remember { mutableStateOf<Painter?>(null) }
+
+    if (state is AsyncImagePainter.State.Success) {
+        lastSuccessPainter = state.painter
     }
 
     Box(
@@ -311,18 +368,28 @@ fun SonoraArtwork(
             ),
         contentAlignment = Alignment.Center
     ) {
-        SubcomposeAsyncImage(
-            model = request,
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-            loading = {
-                ArtworkPlaceholder(contentDescription = contentDescription, iconSize = iconSize)
-            },
-            error = {
+        when {
+            state is AsyncImagePainter.State.Success -> {
+                Image(
+                    painter = painter,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            lastSuccessPainter != null && state is AsyncImagePainter.State.Loading -> {
+                // Keep the previous image visible until the incoming artwork is decoded & ready.
+                Image(
+                    painter = lastSuccessPainter!!,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            else -> {
                 ArtworkPlaceholder(contentDescription = contentDescription, iconSize = iconSize)
             }
-        )
+        }
     }
 }
 

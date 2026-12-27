@@ -12,7 +12,9 @@ import com.example.core.library.data.db.ScanReportEntity
 import com.example.core.library.data.db.ScanReportItemEntity
 import com.example.core.library.data.db.SonoraDatabase
 import com.example.core.library.data.db.TagEntity
+import com.example.core.library.data.db.TrackArtistRelationEntity
 import com.example.core.library.data.db.TrackEntity
+import com.example.core.library.data.db.TrackGenreRelationEntity
 import com.example.core.library.data.db.TrackPersonalStateEntity
 import com.example.core.library.data.prefs.SettingsRepository
 import com.example.core.library.scanner.MediaStoreScanner
@@ -21,11 +23,15 @@ import com.example.core.library.scanner.ScanProgress
 import com.example.core.library.search.ParsedSearchQuery
 import com.example.core.library.search.SearchQueryParser
 import com.example.core.library.search.TextNormalizer
+import com.example.core.library.tags.MultiValueConfig
+import com.example.core.library.tags.MultiValueSplitter
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -49,13 +55,29 @@ class LibraryRepository(
     private val _scanStatus = MutableStateFlow(ScanStatus())
     val scanStatus: StateFlow<ScanStatus> = _scanStatus.asStateFlow()
 
-    val libraryCounts: Flow<LibraryCounts> = trackDao.observeLibraryCounts()
+    private val phaseDao = database.phaseDao()
+
+    val libraryCounts: Flow<LibraryCounts> = combine(
+        trackDao.observeLibraryCounts(),
+        phaseDao.observeSplitArtistCount()
+    ) { counts, splitArtists ->
+        if (splitArtists > 0) counts.copy(artistCount = splitArtists) else counts
+    }
     val allTracks: Flow<List<TrackEntity>> = trackDao.observeAllTracks()
     val recentlyAdded: Flow<List<TrackEntity>> = trackDao.observeRecentlyAdded(limit = 16)
     val albums: Flow<List<AlbumSummary>> = trackDao.observeAlbums()
-    val artists: Flow<List<ArtistSummary>> = trackDao.observeArtists()
-    val albumArtists: Flow<List<ArtistSummary>> = trackDao.observeAlbumArtists()
-    val genres: Flow<List<GroupSummary>> = trackDao.observeGenres()
+    val artists: Flow<List<ArtistSummary>> = combine(
+        phaseDao.observeSplitArtists(),
+        trackDao.observeArtists()
+    ) { split, raw -> split.ifEmpty { raw } }
+    val albumArtists: Flow<List<ArtistSummary>> = combine(
+        phaseDao.observeSplitAlbumArtists(),
+        trackDao.observeAlbumArtists()
+    ) { split, raw -> split.ifEmpty { raw } }
+    val genres: Flow<List<GroupSummary>> = combine(
+        phaseDao.observeSplitGenres(),
+        trackDao.observeGenres()
+    ) { split, raw -> split.ifEmpty { raw } }
     val composers: Flow<List<GroupSummary>> = trackDao.observeComposers()
     val years: Flow<List<GroupSummary>> = trackDao.observeYears()
     val folders: Flow<List<FolderSummary>> = trackDao.observeFolders()
@@ -111,6 +133,8 @@ class LibraryRepository(
 
             val reportId = scanReportDao.saveReportWithItems(diff.report, diff.reportItems)
             settingsRepository.updateScanSettings { it.copy(lastScanEpochMs = finishedAt) }
+            val multiValueConfig = settingsRepository.settingsFlow.first().multiValueConfig
+            reindexMultiValueRelations(multiValueConfig)
 
             _scanStatus.value = ScanStatus(isScanning = false, progress = null, lastError = null)
             diff.report.copy(id = reportId)
@@ -121,6 +145,70 @@ class LibraryRepository(
                 lastError = e.message ?: "Scan failed"
             )
             throw e
+        }
+    }
+
+    /**
+     * Rebuilds normalized artist, album-artist, and genre relation tables using the enabled
+     * separators and exceptions so every tab, count, and page updates immediately.
+     */
+    suspend fun reindexMultiValueRelations(config: MultiValueConfig) = withContext(Dispatchers.IO) {
+        val activeTracks = trackDao.getActiveTracksSnapshot()
+        val artistRels = ArrayList<TrackArtistRelationEntity>(activeTracks.size * 2)
+        val genreRels = ArrayList<TrackGenreRelationEntity>(activeTracks.size)
+
+        for (track in activeTracks) {
+            if (track.artist.isNotBlank()) {
+                MultiValueSplitter.split(track.artist, config).forEach { name ->
+                    artistRels.add(
+                        TrackArtistRelationEntity(
+                            trackId = track.id,
+                            name = name,
+                            nameKey = name.lowercase(),
+                            isAlbumArtist = false
+                        )
+                    )
+                }
+            }
+            val aaRaw = track.albumArtist.ifBlank { track.artist }
+            if (aaRaw.isNotBlank()) {
+                MultiValueSplitter.split(aaRaw, config).forEach { name ->
+                    artistRels.add(
+                        TrackArtistRelationEntity(
+                            trackId = track.id,
+                            name = name,
+                            nameKey = name.lowercase(),
+                            isAlbumArtist = true
+                        )
+                    )
+                }
+            }
+            if (track.genre.isNotBlank()) {
+                MultiValueSplitter.split(track.genre, config).forEach { name ->
+                    genreRels.add(
+                        TrackGenreRelationEntity(
+                            trackId = track.id,
+                            name = name,
+                            nameKey = name.lowercase()
+                        )
+                    )
+                }
+            }
+        }
+
+        database.withTransaction {
+            phaseDao.clearArtistRelations()
+            phaseDao.clearGenreRelations()
+            artistRels.chunked(500).forEach { phaseDao.insertArtistRelations(it) }
+            genreRels.chunked(500).forEach { phaseDao.insertGenreRelations(it) }
+        }
+    }
+
+    suspend fun ensureMultiValueRelationsIndexed() = withContext(Dispatchers.IO) {
+        val activeCount = trackDao.getActiveTracksSnapshot().size
+        if (activeCount > 0 && phaseDao.countArtistRelations() == 0) {
+            val cfg = settingsRepository.settingsFlow.first().multiValueConfig
+            reindexMultiValueRelations(cfg)
         }
     }
 

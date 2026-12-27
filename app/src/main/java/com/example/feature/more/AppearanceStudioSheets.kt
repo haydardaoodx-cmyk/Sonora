@@ -1,5 +1,12 @@
 package com.example.feature.more
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,17 +16,38 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import com.example.core.designsystem.LocalSonoraBackdrop
+import com.example.core.designsystem.LocalSonoraHazeState
+import com.example.core.designsystem.LocalSonoraSky
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.skydoves.cloudy.rememberSky
+import com.skydoves.cloudy.sky
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -90,85 +118,308 @@ fun GlassStudioSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val apiLevel = SonoraTheme.tokens.apiLevel
-    val fallbackNote = glassFallbackExplanation(current.style, apiLevel)
+    val styles = GlassStyle.entries
+    val initialIndex = remember { styles.indexOf(current.style).coerceAtLeast(0) }
+    val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { styles.size })
+    val scope = rememberCoroutineScope()
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    // Dedicated local backdrop strictly behind the preview cards so glass never samples itself.
+    val previewHaze = rememberHazeState()
+    val previewBackdrop = rememberLayerBackdrop()
+    val previewSky = rememberSky()
+
+    val infinite = rememberInfiniteTransition(label = "glass_preview_motion")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "glass_preview_phase"
+    )
+
+    val activeStyle = styles[pagerState.currentPage]
+    val fallbackNote = glassFallbackExplanation(activeStyle, apiLevel)
+
+    LaunchedEffect(current.style) {
+        val target = styles.indexOf(current.style)
+        if (target >= 0 && target != pagerState.currentPage) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Glass & blur", style = MaterialTheme.typography.headlineSmall)
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text("Glass & blur", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Swipe cards to compare styles live over moving color.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            // Live preview over vibrant backdrop
+            // Full-width swipeable stage: animated artwork lives STRICTLY behind the glass cards.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(124.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.tertiary,
-                                MaterialTheme.colorScheme.secondary
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
+                    .height(212.dp)
             ) {
-                GlassSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    config = current,
-                    tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth(0.86f).height(72.dp)
+                // Background layer recorded into previewBackdrop, previewSky, and previewHaze
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(previewBackdrop)
+                        .sky(previewSky)
+                        .hazeSource(previewHaze)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    val w = size.width
+                    val h = size.height
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF1A103D),
+                                Color(0xFF0E3B5E),
+                                Color(0xFF42124D)
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(w, h)
+                        )
+                    )
+                    // Bold diagonal ribbons for unmistakable refraction & lens distortion
+                    val stripeCount = 7
+                    for (i in 0 until stripeCount) {
+                        val shift = ((phase / (2f * PI.toFloat())) * w * 0.4f)
+                        val x = ((i * w / stripeCount) + shift) % (w + 120f) - 60f
+                        val c = when (i % 4) {
+                            0 -> Color(0xFFFF5E7E)
+                            1 -> Color(0xFFFFC145)
+                            2 -> Color(0xFF39E5B6)
+                            else -> Color(0xFF7B61FF)
+                        }
+                        drawLine(
+                            color = c.copy(alpha = 0.78f),
+                            start = Offset(x, 0f),
+                            end = Offset(x - h * 0.45f, h),
+                            strokeWidth = 26f
+                        )
+                    }
+                    // Moving vivid orbs
+                    drawCircle(
+                        color = Color(0xFFFF4D6D).copy(alpha = 0.90f),
+                        radius = h * 0.42f,
+                        center = Offset(
+                            x = w * (0.28f + 0.14f * cos(phase)),
+                            y = h * (0.42f + 0.22f * sin(phase))
+                        )
+                    )
+                    drawCircle(
+                        color = Color(0xFF00E5FF).copy(alpha = 0.85f),
+                        radius = h * 0.36f,
+                        center = Offset(
+                            x = w * (0.72f + 0.12f * sin(phase * 1.15f)),
+                            y = h * (0.56f + 0.20f * cos(phase * 0.9f))
+                        )
+                    )
+                    drawCircle(
+                        color = Color(0xFFFFD166).copy(alpha = 0.85f),
+                        radius = h * 0.26f,
+                        center = Offset(
+                            x = w * (0.52f + 0.20f * sin(phase * 0.8f)),
+                            y = h * (0.26f + 0.18f * cos(phase * 1.3f))
+                        )
+                    )
+                }
+
+                // Foreground glass cards sample the dedicated background layer above.
+                CompositionLocalProvider(
+                    LocalSonoraHazeState provides previewHaze,
+                    LocalSonoraBackdrop provides previewBackdrop,
+                    LocalSonoraSky provides previewSky
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        contentPadding = PaddingValues(horizontal = 24.dp),
+                        pageSpacing = 14.dp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .align(Alignment.Center)
+                    ) { page ->
+                        val style = styles[page]
+                        val isSelected = current.style == style
+                        GlassSurface(
+                            shape = RoundedCornerShape(28.dp),
+                            config = current.copy(style = style),
+                            tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(152.dp)
+                                .clickable { onUpdate(current.copy(style = style)) }
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(20.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.22f)
+                                    ) {
+                                        Text(
+                                            text = if (isSelected) "Active" else "Tap to use",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = style.label,
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = style.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pager dots
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                styles.forEachIndexed { idx, style ->
+                    val isPage = idx == pagerState.currentPage
+                    val isSel = style == current.style
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .height(7.dp)
+                            .width(if (isPage) 22.dp else 7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    isSel -> MaterialTheme.colorScheme.primary
+                                    isPage -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.outlineVariant
+                                }
+                            )
+                            .clickable {
+                                scope.launch { pagerState.animateScrollToPage(idx) }
+                                onUpdate(current.copy(style = style))
+                            }
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (fallbackNote != null) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                        Column(Modifier.weight(1f)) {
-                            Text(current.style.label, style = MaterialTheme.typography.titleSmall)
-                            Text("Live glass preview · 1dp light edge", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            fallbackNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
+                if (activeStyle != current.style) {
+                    Button(
+                        onClick = { onUpdate(current.copy(style = activeStyle)) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Apply ${activeStyle.label}")
+                    }
+                }
+
+                if (current.style != GlassStyle.SOLID_TONAL) {
+                    Text("Blur radius: ${current.radiusDp.toInt()} dp", style = MaterialTheme.typography.labelLarge)
+                    Slider(current.radiusDp, { onUpdate(current.copy(radiusDp = it)) }, valueRange = 4f..40f)
+                    Text("Tint opacity: ${(current.tintAlpha * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                    Slider(current.tintAlpha, { onUpdate(current.copy(tintAlpha = it)) }, valueRange = 0.12f..0.95f)
+                }
+                if (current.style.supportsNoise) {
+                    Text("Grain / noise: ${(current.noiseAmount * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                    Slider(current.noiseAmount, { onUpdate(current.copy(noiseAmount = it)) }, valueRange = 0f..0.22f)
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                styles.forEachIndexed { idx, style ->
+                    val selected = current.style == style
+                    Surface(
+                        shape = segmentedCardShape(idx, styles.size, 20.dp, 6.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        onClick = {
+                            onUpdate(current.copy(style = style))
+                            scope.launch { pagerState.animateScrollToPage(idx) }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(style.label, style = MaterialTheme.typography.titleSmall)
+                                Text(style.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (selected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
-            }
-
-            if (fallbackNote != null) {
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text(fallbackNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
-                }
-            }
-
-            GlassStyle.entries.forEachIndexed { idx, style ->
-                val selected = current.style == style
-                Surface(
-                    shape = segmentedCardShape(idx, GlassStyle.entries.size, 20.dp, 6.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                    onClick = { onUpdate(current.copy(style = style)) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(style.label, style = MaterialTheme.typography.titleSmall)
-                            Text(style.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (selected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
-
-            if (current.style != GlassStyle.SOLID_TONAL) {
-                Text("Blur radius: ${current.radiusDp.toInt()} dp", style = MaterialTheme.typography.labelLarge)
-                Slider(current.radiusDp, { onUpdate(current.copy(radiusDp = it)) }, valueRange = 4f..40f)
-                Text("Tint opacity: ${(current.tintAlpha * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
-                Slider(current.tintAlpha, { onUpdate(current.copy(tintAlpha = it)) }, valueRange = 0.12f..0.95f)
-            }
-            if (current.style.supportsNoise) {
-                Text("Grain / noise: ${(current.noiseAmount * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
-                Slider(current.noiseAmount, { onUpdate(current.copy(noiseAmount = it)) }, valueRange = 0f..0.22f)
             }
         }
     }
@@ -499,7 +750,7 @@ fun MultiValueSplittingSheet(
             Button(onClick = { onRescan(); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Rescan library to apply")
+                Text("Re-index & rescan library")
             }
         }
     }

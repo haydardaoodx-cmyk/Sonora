@@ -1,15 +1,19 @@
 package com.example.core.companion
 
 import com.example.core.designsystem.ThemeConfig
+import com.example.core.library.data.db.BookmarkEntity
 import com.example.core.library.data.db.EqPresetEntity
 import com.example.core.library.data.db.LyricsEntity
+import com.example.core.library.data.db.MoodEntity
 import com.example.core.library.data.db.NoteEntity
 import com.example.core.library.data.db.PlayEventEntity
 import com.example.core.library.data.db.PlaylistEntity
 import com.example.core.library.data.db.PlaylistTrackCrossRef
 import com.example.core.library.data.db.SonoraDatabase
 import com.example.core.library.data.db.TagEntity
+import com.example.core.library.data.db.TrackMoodCrossRef
 import com.example.core.library.data.db.TrackPersonalStateEntity
+import com.example.core.library.data.db.TrackTagCrossRef
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -34,17 +38,23 @@ data class BackupPreview(
  * so ratings, tags, notes, playlists, EQ presets, lyrics, and stats survive moved files or new phones.
  */
 object BackupManager {
-    const val SCHEMA_VERSION = 1
+    const val SCHEMA_VERSION = 2
 
     suspend fun exportJson(database: SonoraDatabase, theme: ThemeConfig): String = withContext(Dispatchers.IO) {
         val personal = database.personalStateDao().observeAllStates().first()
         val tags = database.tagAndMoodDao().observeTags().first()
+        val trackTags = database.phaseDao().getAllTrackTagsSnapshot()
+        val moods = database.tagAndMoodDao().observeMoods().first()
+        val trackMoods = database.phaseDao().getAllTrackMoodsSnapshot()
+        val bookmarks = database.phaseDao().getAllBookmarksSnapshot()
         val notes = database.phaseDao().getAllNotesSnapshot()
         val playlists = database.phaseDao().getAllPlaylistsSnapshot()
         val plTracks = database.phaseDao().getAllPlaylistTracksSnapshot()
         val eqPresets = database.phaseDao().getAllEqPresetsSnapshot()
         val lyrics = database.phaseDao().getAllLyricsSnapshot()
         val events = database.phaseDao().getPlayEventsSnapshot()
+        val tagNameById = tags.associateBy({ it.id }, { it.name })
+        val moodNameById = moods.associateBy({ it.id }, { it.name })
 
         JSONObject().apply {
             put("app", "Sonora")
@@ -71,6 +81,45 @@ object BackupManager {
                         put("name", t.name)
                         put("group", t.groupName)
                         put("color", t.colorArgb)
+                    })
+                }
+            })
+            put("trackTags", JSONArray().apply {
+                trackTags.forEach { ref ->
+                    val name = tagNameById[ref.tagId] ?: return@forEach
+                    put(JSONObject().apply {
+                        put("fp", ref.fingerprint)
+                        put("tag", name)
+                    })
+                }
+            })
+            put("moods", JSONArray().apply {
+                moods.forEach { m ->
+                    put(JSONObject().apply {
+                        put("name", m.name)
+                        put("icon", m.iconKey)
+                        put("color", m.colorArgb)
+                        put("builtIn", m.isBuiltIn)
+                    })
+                }
+            })
+            put("trackMoods", JSONArray().apply {
+                trackMoods.forEach { ref ->
+                    val name = moodNameById[ref.moodId] ?: return@forEach
+                    put(JSONObject().apply {
+                        put("fp", ref.fingerprint)
+                        put("mood", name)
+                        put("intensity", ref.intensity)
+                    })
+                }
+            })
+            put("bookmarks", JSONArray().apply {
+                bookmarks.forEach { b ->
+                    put(JSONObject().apply {
+                        put("fp", b.fingerprint)
+                        put("pos", b.positionMs)
+                        put("note", b.note)
+                        put("created", b.createdAtMs)
                     })
                 }
             })
@@ -181,11 +230,62 @@ object BackupManager {
         val tArr = o.optJSONArray("tags") ?: JSONArray()
         for (i in 0 until tArr.length()) {
             val item = tArr.optJSONObject(i) ?: continue
+            val name = item.optString("name").trim()
+            if (name.isEmpty()) continue
             database.tagAndMoodDao().insertTag(
                 TagEntity(
-                    name = item.optString("name"),
+                    name = name,
                     groupName = item.optString("group", "General"),
                     colorArgb = item.optLong("color", 0xFFFF9B66)
+                )
+            )
+        }
+        val tagIdByName = database.tagAndMoodDao().observeTags().first().associateBy({ it.name.lowercase() }, { it.id })
+        val ttArr = o.optJSONArray("trackTags") ?: JSONArray()
+        for (i in 0 until ttArr.length()) {
+            val item = ttArr.optJSONObject(i) ?: continue
+            val fp = item.optString("fp")
+            val tagId = tagIdByName[item.optString("tag").lowercase()] ?: continue
+            if (fp.isBlank()) continue
+            database.phaseDao().insertTrackTag(TrackTagCrossRef(fp, tagId))
+        }
+        val mArr = o.optJSONArray("moods") ?: JSONArray()
+        val existingMoods = database.tagAndMoodDao().observeMoods().first().mapTo(HashSet()) { it.name.lowercase() }
+        for (i in 0 until mArr.length()) {
+            val item = mArr.optJSONObject(i) ?: continue
+            val name = item.optString("name").trim()
+            if (name.isEmpty() || name.lowercase() in existingMoods) continue
+            database.phaseDao().insertMood(
+                MoodEntity(
+                    name = name,
+                    iconKey = item.optString("icon", "bolt"),
+                    colorArgb = item.optLong("color", 0xFFFF9B66),
+                    isBuiltIn = item.optBoolean("builtIn", false)
+                )
+            )
+        }
+        val moodIdByName = database.tagAndMoodDao().observeMoods().first().associateBy({ it.name.lowercase() }, { it.id })
+        val tmArr = o.optJSONArray("trackMoods") ?: JSONArray()
+        for (i in 0 until tmArr.length()) {
+            val item = tmArr.optJSONObject(i) ?: continue
+            val fp = item.optString("fp")
+            val moodId = moodIdByName[item.optString("mood").lowercase()] ?: continue
+            if (fp.isBlank()) continue
+            database.phaseDao().upsertTrackMood(
+                TrackMoodCrossRef(fp, moodId, item.optInt("intensity", 75))
+            )
+        }
+        val bmArr = o.optJSONArray("bookmarks") ?: JSONArray()
+        for (i in 0 until bmArr.length()) {
+            val item = bmArr.optJSONObject(i) ?: continue
+            val fp = item.optString("fp")
+            if (fp.isBlank()) continue
+            database.phaseDao().insertBookmark(
+                BookmarkEntity(
+                    fingerprint = fp,
+                    positionMs = item.optLong("pos", 0L),
+                    note = item.optString("note", "Bookmark"),
+                    createdAtMs = item.optLong("created", System.currentTimeMillis())
                 )
             )
         }

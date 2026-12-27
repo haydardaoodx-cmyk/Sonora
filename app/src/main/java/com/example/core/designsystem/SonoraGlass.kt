@@ -35,16 +35,17 @@ import kotlin.random.Random
 
 /**
  * Shared backdrop providers registered by main scrolling content containers so every
- * translucent bar, mini player, search button, and sort panel renders real blur with zero halos.
+ * translucent bar, mini player, search button, menu, sheet, and sort panel renders
+ * real blur sampled strictly from background layers behind the glass.
  */
 val LocalSonoraHazeState = staticCompositionLocalOf<HazeState?> { null }
 val LocalSonoraBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 val LocalSonoraSky = staticCompositionLocalOf<Sky?> { null }
 
 /**
- * Deterministic subtle noise points for the Acrylic with grain surface — allocated once.
+ * Deterministic tactile grain points for the Acrylic with grain surface — allocated once.
  */
-private val AcrylicGrainPoints: FloatArray = FloatArray(160) { idx ->
+private val AcrylicGrainPoints: FloatArray = FloatArray(360) { idx ->
     val r = Random(918273L + idx * 31L)
     r.nextFloat()
 }
@@ -67,9 +68,9 @@ fun glassFallbackExplanation(requested: GlassStyle, apiLevel: Int = Build.VERSIO
 
 /**
  * One unified glass surface modifier for the entire app:
- * - Strictly clipped to [shape] so zero grey halos or bleeding shadows appear.
- * - Uses a crisp 1dp light edge highlight border instead of muddy drop elevation.
- * - Supports all 7 user-selectable styles backed by Haze, Backdrop, Cloudy, Acrylic grain, Clear, and Solid tonal.
+ * - Never clips before [drawBackdrop] so Liquid Glass edge refraction & specular highlights stay crisp.
+ * - Zero muddy grey elevation shadows or halos.
+ * - Each named [GlassStyle] has an unmistakably distinct optical profile even at default sliders.
  */
 @Composable
 fun Modifier.sonoraGlass(
@@ -93,208 +94,237 @@ fun Modifier.sonoraGlass(
     val tintAlpha = config.tintAlpha.coerceIn(0.10f, 0.96f)
     val noise = config.noiseAmount.coerceIn(0f, 0.25f)
 
-    // Crisp 1dp top-left light edge highlight replaces muddy elevation shadows.
-    val edgeBrush = Brush.linearGradient(
-        colors = if (isDark) {
-            listOf(
-                Color.White.copy(alpha = 0.26f),
-                Color.White.copy(alpha = 0.08f),
-                Color.White.copy(alpha = 0.04f)
-            )
-        } else {
-            listOf(
-                Color.White.copy(alpha = 0.85f),
-                Color.White.copy(alpha = 0.35f),
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-            )
-        },
-        start = Offset.Zero,
-        end = Offset(600f, 600f)
-    )
+    // Crisp 1dp top-left light edge highlight replaces muddy drop shadows.
+    val edgeBrush = when (effectiveStyle) {
+        GlassStyle.CLEAR_GLASS -> Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDark) 0.52f else 0.95f),
+                Color.White.copy(alpha = if (isDark) 0.14f else 0.45f),
+                Color.White.copy(alpha = if (isDark) 0.28f else 0.70f)
+            ),
+            start = Offset.Zero,
+            end = Offset(500f, 500f)
+        )
+        GlassStyle.ACRYLIC_GRAIN -> Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDark) 0.34f else 0.88f),
+                Color.White.copy(alpha = if (isDark) 0.10f else 0.40f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+            ),
+            start = Offset.Zero,
+            end = Offset(600f, 600f)
+        )
+        else -> Brush.linearGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color.White.copy(alpha = 0.28f),
+                    Color.White.copy(alpha = 0.08f),
+                    Color.White.copy(alpha = 0.04f)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.85f),
+                    Color.White.copy(alpha = 0.35f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                )
+            },
+            start = Offset.Zero,
+            end = Offset(600f, 600f)
+        )
+    }
 
-    val clipped = this.clip(shape)
-
-    val surfaceModifier = when (effectiveStyle) {
+    return when (effectiveStyle) {
         GlassStyle.FROSTED -> {
-            if (hazeState != null && tokens.canBlur) {
-                clipped.hazeEffect(
+            val base = this.clip(shape)
+            val blurred = if (hazeState != null && tokens.canBlur) {
+                base.hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = tintColor,
-                        tint = HazeTint(tintColor.copy(alpha = tintAlpha)),
+                        tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.76f).coerceIn(0.22f, 0.86f))),
                         blurRadius = radiusDp.dp,
-                        noiseFactor = noise.coerceIn(0f, 0.2f)
+                        noiseFactor = noise.coerceIn(0f, 0.08f)
                     )
                 )
             } else {
-                clipped.background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.86f)))
+                base.background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.84f)))
             }
+            blurred.border(BorderStroke(1.dp, edgeBrush), shape)
         }
 
         GlassStyle.LIQUID_GLASS -> {
             if (layerBackdrop != null && tokens.canBlur) {
-                clipped.drawBackdrop(
+                // Do NOT pre-clip before drawBackdrop so refraction & specular rim render cleanly.
+                this.drawBackdrop(
                     backdrop = layerBackdrop,
                     shape = { shape },
                     effects = {
                         vibrancy()
-                        blur(radiusDp.dp.toPx() * 0.75f)
+                        blur((radiusDp * 0.48f).coerceAtLeast(4f).dp.toPx())
                         lens(
-                            refractionHeight = (radiusDp * 0.65f).dp.toPx(),
-                            refractionAmount = (radiusDp * 0.95f).dp.toPx(),
+                            refractionHeight = (radiusDp * 0.85f).coerceAtLeast(16f).dp.toPx(),
+                            refractionAmount = (radiusDp * 1.45f).coerceAtLeast(24f).dp.toPx(),
                             depthEffect = true,
-                            chromaticAberration = false
+                            chromaticAberration = true
                         )
                     },
                     highlight = { Highlight.Default },
                     shadow = { null },
                     innerShadow = { null },
                     onDrawSurface = {
-                        drawRect(color = tintColor.copy(alpha = (tintAlpha * 0.55f).coerceIn(0.12f, 0.68f)))
+                        drawRect(
+                            color = tintColor.copy(
+                                alpha = (tintAlpha * 0.28f).coerceIn(0.08f, 0.44f)
+                            )
+                        )
                     }
                 )
             } else if (hazeState != null && tokens.canBlur) {
-                clipped.hazeEffect(
-                    state = hazeState,
-                    style = HazeStyle(
-                        backgroundColor = tintColor,
-                        tint = HazeTint(tintColor.copy(alpha = tintAlpha * 0.72f)),
-                        blurRadius = radiusDp.dp,
-                        noiseFactor = 0.01f
+                this.clip(shape)
+                    .hazeEffect(
+                        state = hazeState,
+                        style = HazeStyle(
+                            backgroundColor = Color.Transparent,
+                            tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.34f).coerceIn(0.10f, 0.48f))),
+                            blurRadius = (radiusDp * 0.65f).dp,
+                            noiseFactor = 0f
+                        )
                     )
-                )
+                    .border(BorderStroke(1.25.dp, edgeBrush), shape)
             } else {
-                clipped.background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.82f)))
+                this.clip(shape)
+                    .background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.76f)))
+                    .border(BorderStroke(1.25.dp, edgeBrush), shape)
             }
         }
 
         GlassStyle.SOFT_BLUR -> {
-            if (sky != null) {
-                clipped.cloudy(
+            val base = this.clip(shape)
+            val blurred = if (sky != null) {
+                base.cloudy(
                     sky = sky,
-                    radius = radiusDp.toInt().coerceIn(4, 25),
-                    tint = tintColor.copy(alpha = (tintAlpha * 0.72f).coerceIn(0.18f, 0.85f)),
+                    radius = (radiusDp * 1.1f).toInt().coerceIn(8, 25),
+                    tint = tintColor.copy(alpha = (tintAlpha * 0.58f).coerceIn(0.16f, 0.72f)),
                     shape = shape
                 )
             } else if (hazeState != null && tokens.canBlur) {
-                clipped.hazeEffect(
+                base.hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = tintColor,
-                        tint = HazeTint(tintColor.copy(alpha = tintAlpha)),
-                        blurRadius = (radiusDp * 1.15f).dp,
+                        tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.58f).coerceIn(0.16f, 0.72f))),
+                        blurRadius = (radiusDp * 1.35f).dp,
                         noiseFactor = 0f
                     )
                 )
             } else {
-                clipped.background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.85f)))
+                base.background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.82f)))
             }
+            blurred.border(BorderStroke(0.75.dp, edgeBrush), shape)
         }
 
         GlassStyle.PROGRESSIVE_FADE -> {
-            if (hazeState != null && tokens.canBlur) {
-                clipped.hazeEffect(
+            val base = this.clip(shape)
+            val blurred = if (hazeState != null && tokens.canBlur) {
+                base.hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = tintColor,
-                        tint = HazeTint(tintColor.copy(alpha = tintAlpha)),
-                        blurRadius = radiusDp.dp,
-                        noiseFactor = noise.coerceIn(0f, 0.12f)
+                        tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.78f).coerceIn(0.24f, 0.88f))),
+                        blurRadius = (radiusDp * 1.1f).dp,
+                        noiseFactor = noise.coerceIn(0f, 0.10f)
                     )
                 ) {
                     progressive = if (progressiveTopToBottom) {
                         HazeProgressive.verticalGradient(
                             startIntensity = 1f,
-                            endIntensity = 0.18f
+                            endIntensity = 0.06f
                         )
                     } else {
                         HazeProgressive.verticalGradient(
-                            startIntensity = 0.28f,
+                            startIntensity = 0.08f,
                             endIntensity = 1f
                         )
                     }
                 }
             } else {
                 val gradient = if (progressiveTopToBottom) {
-                    Brush.verticalGradient(listOf(tintColor.copy(alpha = 0.94f), tintColor.copy(alpha = 0.65f)))
+                    Brush.verticalGradient(listOf(tintColor.copy(alpha = 0.94f), tintColor.copy(alpha = 0.25f)))
                 } else {
-                    Brush.verticalGradient(listOf(tintColor.copy(alpha = 0.65f), tintColor.copy(alpha = 0.94f)))
+                    Brush.verticalGradient(listOf(tintColor.copy(alpha = 0.25f), tintColor.copy(alpha = 0.94f)))
                 }
-                clipped.background(gradient)
+                base.background(gradient)
             }
+            blurred.border(BorderStroke(1.dp, edgeBrush), shape)
         }
 
         GlassStyle.ACRYLIC_GRAIN -> {
-            val base = if (hazeState != null && tokens.canBlur) {
-                clipped.hazeEffect(
+            val effectiveNoise = noise.coerceIn(0.08f, 0.25f)
+            val base = this.clip(shape)
+            val blurred = if (hazeState != null && tokens.canBlur) {
+                base.hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = tintColor,
-                        tint = HazeTint(tintColor.copy(alpha = tintAlpha)),
-                        blurRadius = radiusDp.dp,
-                        noiseFactor = noise.coerceIn(0.03f, 0.25f)
+                        tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.84f).coerceIn(0.32f, 0.90f))),
+                        blurRadius = (radiusDp * 0.92f).dp,
+                        noiseFactor = effectiveNoise
                     )
                 )
             } else {
-                clipped.background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.86f)))
+                base.background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.86f)))
             }
-            if (noise > 0.005f) {
-                base.drawWithContent {
+            blurred
+                .drawWithContent {
                     drawContent()
                     val dotColor = if (isDark) Color.White else Color.Black
-                    val alpha = (noise * 0.42f).coerceIn(0.01f, 0.12f)
+                    val alpha = (effectiveNoise * 0.58f).coerceIn(0.04f, 0.16f)
                     val count = AcrylicGrainPoints.size / 2
                     for (i in 0 until count) {
                         val x = AcrylicGrainPoints[i * 2] * size.width
                         val y = AcrylicGrainPoints[i * 2 + 1] * size.height
                         drawCircle(
                             color = dotColor.copy(alpha = alpha),
-                            radius = 1.15f,
+                            radius = 1.35f,
                             center = Offset(x, y)
                         )
                     }
                 }
-            } else {
-                base
-            }
+                .border(BorderStroke(1.dp, edgeBrush), shape)
         }
 
         GlassStyle.CLEAR_GLASS -> {
-            val clearTint = (tintAlpha * 0.42f).coerceIn(0.14f, 0.48f)
-            val base = if (hazeState != null && tokens.canBlur) {
-                clipped.hazeEffect(
+            val clearTint = (tintAlpha * 0.22f).coerceIn(0.06f, 0.28f)
+            val base = this.clip(shape)
+            val blurred = if (hazeState != null && tokens.canBlur) {
+                base.hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = Color.Transparent,
                         tint = HazeTint(tintColor.copy(alpha = clearTint)),
-                        blurRadius = (radiusDp * 0.55f).dp,
+                        blurRadius = (radiusDp * 0.30f).coerceAtLeast(3f).dp,
                         noiseFactor = 0f
                     )
                 )
             } else {
-                clipped.background(tintColor.copy(alpha = clearTint.coerceAtLeast(0.45f)))
+                base.background(tintColor.copy(alpha = clearTint.coerceAtLeast(0.28f)))
             }
-            base
+            blurred.border(BorderStroke(1.25.dp, edgeBrush), shape)
         }
 
         GlassStyle.SOLID_TONAL -> {
-            clipped.background(tintColor)
+            this.clip(shape)
+                .background(tintColor)
+                .border(
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
+                    shape
+                )
         }
-    }
-
-    return if (effectiveStyle == GlassStyle.SOLID_TONAL) {
-        surfaceModifier.border(
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-            shape
-        )
-    } else {
-        surfaceModifier.border(BorderStroke(1.dp, edgeBrush), shape)
     }
 }
 
 /**
- * Shared glass container with strict clipping, zero muddy grey elevation shadows,
- * and a crisp 1dp light edge highlight border.
+ * Shared glass container with zero muddy grey elevation shadows and strict shape fidelity.
  */
 @Composable
 fun GlassSurface(

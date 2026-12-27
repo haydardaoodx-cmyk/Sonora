@@ -145,6 +145,10 @@ data class SonoraSettings(
     val themeConfig: ThemeConfig = ThemeConfig(),
     val multiValueConfig: MultiValueConfig = MultiValueConfig(),
     val perOutputDspProfilesJson: String = "",
+    val lyricsFolderTreeUri: String = "",
+    val backupFolderTreeUri: String = "",
+    val autoBackupEnabled: Boolean = false,
+    val lastBackupMs: Long = 0L,
     val scanSettings: ScanSettings = ScanSettings(),
     val audioPreferences: AudioPreferences = AudioPreferences(),
     val companion: CompanionPreferences = CompanionPreferences(),
@@ -168,6 +172,10 @@ class SettingsRepository(private val context: Context) {
         val THEME_CONFIG_JSON = stringPreferencesKey("theme_config_json")
         val MULTI_VALUE_JSON = stringPreferencesKey("multi_value_config_json")
         val PER_OUTPUT_DSP_JSON = stringPreferencesKey("per_output_dsp_profiles_json")
+        val LYRICS_FOLDER_URI = stringPreferencesKey("lyrics_folder_tree_uri")
+        val BACKUP_FOLDER_URI = stringPreferencesKey("backup_folder_tree_uri")
+        val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
+        val LAST_BACKUP_MS = longPreferencesKey("last_backup_ms")
         val PARTICLES_ENABLED = booleanPreferencesKey("particles_enabled")
 
         // Phase 5 Navigation tabs
@@ -243,6 +251,10 @@ class SettingsRepository(private val context: Context) {
             themeConfig = themeConfig,
             multiValueConfig = multiValue,
             perOutputDspProfilesJson = prefs[Keys.PER_OUTPUT_DSP_JSON] ?: "",
+            lyricsFolderTreeUri = prefs[Keys.LYRICS_FOLDER_URI] ?: "",
+            backupFolderTreeUri = prefs[Keys.BACKUP_FOLDER_URI] ?: "",
+            autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: false,
+            lastBackupMs = prefs[Keys.LAST_BACKUP_MS] ?: 0L,
             scanSettings = readScanSettings(prefs),
             audioPreferences = readAudioPreferences(prefs),
             companion = readCompanionPreferences(prefs),
@@ -402,6 +414,30 @@ class SettingsRepository(private val context: Context) {
     suspend fun setPerOutputDspProfilesJson(json: String) {
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.PER_OUTPUT_DSP_JSON] = json
+        }
+    }
+
+    suspend fun setLyricsFolderTreeUri(uri: String) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.LYRICS_FOLDER_URI] = uri
+        }
+    }
+
+    suspend fun setBackupFolderTreeUri(uri: String) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.BACKUP_FOLDER_URI] = uri
+        }
+    }
+
+    suspend fun setAutoBackupEnabled(enabled: Boolean) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setLastBackupMs(epochMs: Long) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.LAST_BACKUP_MS] = epochMs
         }
     }
 

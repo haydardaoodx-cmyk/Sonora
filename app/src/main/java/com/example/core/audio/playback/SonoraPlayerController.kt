@@ -9,11 +9,15 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.compose.ui.graphics.Color
+import androidx.media3.common.MediaItem
 import com.example.core.audio.UsbBitPerfectManager
 import com.example.core.audio.UsbBitPerfectStatus
 import com.example.core.library.data.db.SonoraDatabase
 import com.example.core.library.data.db.TrackEntity
 import com.example.core.library.data.db.TrackPersonalStateEntity
+import com.example.core.ui.AlbumArtResolver
+import com.example.core.ui.ArtworkPreloader
 import com.example.core.library.sorting.ListSortOption
 import com.example.core.library.sorting.SonoraSorter
 import com.example.core.library.sorting.SortField
@@ -48,7 +52,9 @@ data class PlaybackUiState(
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val canUndoQueue: Boolean = false,
     val playbackError: String? = null,
-    val usbBitPerfectStatus: UsbBitPerfectStatus? = null
+    val usbBitPerfectStatus: UsbBitPerfectStatus? = null,
+    val lastTransitionForward: Boolean = true,
+    val transitionSeq: Int = 0
 ) {
     val currentItem: QueueItem?
         get() = queue.getOrNull(currentIndex)
@@ -79,9 +85,14 @@ class SonoraPlayerController(
     private var pendingPlayRequest: Pair<List<TrackEntity>, Int>? = null
     private var lastSyncedQueueCount: Int = -1
     private var lastFavoriteFp: String = ""
+    private var lastAccentKey: String = ""
+    private var preloadJob: Job? = null
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private val _artworkAccent = MutableStateFlow<Color?>(null)
+    val artworkAccent: StateFlow<Color?> = _artworkAccent.asStateFlow()
 
     fun connect() {
         if (controller != null) return
@@ -121,6 +132,15 @@ class SonoraPlayerController(
         override fun onEvents(player: Player, events: Player.Events) {
             val timelineChanged = events.contains(Player.EVENT_TIMELINE_CHANGED)
             syncFromController(rebuildQueue = timelineChanged)
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            syncFromController(rebuildQueue = false)
+            val currentItems = _state.value.queue
+            val idx = _state.value.currentIndex
+            currentItems.getOrNull(idx)?.let { active ->
+                extractAndPreloadArtwork(active, currentItems, idx)
+            }
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -167,8 +187,11 @@ class SonoraPlayerController(
             Player.REPEAT_MODE_ONE -> SonoraRepeatMode.ONE
             else -> SonoraRepeatMode.OFF
         }
-        val activeFp = items.getOrNull(idx)?.fingerprint.orEmpty()
-        val trackChanged = lastObservedIndex != -1 && lastObservedIndex != idx
+        val activeItem = items.getOrNull(idx)
+        val activeFp = activeItem?.fingerprint.orEmpty()
+        val prevIdx = lastObservedIndex
+        val trackChanged = prevIdx != -1 && prevIdx != idx
+        val moveForward = if (trackChanged) idx >= prevIdx else _state.value.lastTransitionForward
         if (trackChanged && repeat == SonoraRepeatMode.STOP_AFTER_TRACK) {
             mc.pause()
             mc.seekTo(idx, 0L)
@@ -189,12 +212,46 @@ class SonoraPlayerController(
                 repeatRemaining = repeatRemaining,
                 loopStartMs = if (trackChanged) null else it.loopStartMs,
                 loopEndMs = if (trackChanged) null else it.loopEndMs,
-                canUndoQueue = undoSnapshot != null
+                canUndoQueue = undoSnapshot != null,
+                lastTransitionForward = moveForward,
+                transitionSeq = if (trackChanged) it.transitionSeq + 1 else it.transitionSeq
             )
         }
         if (activeFp != lastFavoriteFp) {
             lastFavoriteFp = activeFp
             refreshFavorite(activeFp)
+        }
+        if (activeItem != null) {
+            val key = "${activeItem.albumId ?: -1L}|${activeItem.contentUri}"
+            if (key != lastAccentKey) {
+                extractAndPreloadArtwork(activeItem, items, idx)
+            }
+        }
+    }
+
+    private fun extractAndPreloadArtwork(activeItem: QueueItem, queue: List<QueueItem>, idx: Int) {
+        val key = "${activeItem.albumId ?: -1L}|${activeItem.contentUri}"
+        lastAccentKey = key
+        AlbumArtResolver.getCachedSeedColor(activeItem.contentUri, activeItem.albumId)?.let { cached ->
+            _artworkAccent.value = cached
+        }
+        preloadJob?.cancel()
+        preloadJob = scope.launch(Dispatchers.IO) {
+            val color = AlbumArtResolver.extractSeedColor(
+                context = context,
+                contentUri = activeItem.contentUri,
+                filePath = activeItem.filePath,
+                albumId = activeItem.albumId
+            )
+            if (lastAccentKey == key) {
+                _artworkAccent.value = color
+            }
+            ArtworkPreloader.preloadNeighbors(
+                context = context,
+                items = queue.map { Triple(it.contentUri, it.filePath, it.albumId) },
+                currentIndex = idx,
+                nowPlayingPx = 720
+            )
         }
     }
 

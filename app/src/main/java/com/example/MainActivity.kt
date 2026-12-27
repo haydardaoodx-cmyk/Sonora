@@ -281,6 +281,7 @@ fun SonoraAppShell(
     val trackTags by viewModel.hub.trackTags.collectAsStateWithLifecycle()
     val trackMoods by viewModel.hub.trackMoods.collectAsStateWithLifecycle()
     val personalStates by viewModel.hub.personalStates.collectAsStateWithLifecycle()
+    val backupStatusMessage by viewModel.backupStatusMessage.collectAsStateWithLifecycle()
 
     val visibleTabs = remember(settings.tabOrder, settings.visibleTabs) {
         settings.visibleOrderedTabs()
@@ -415,7 +416,12 @@ fun SonoraAppShell(
             onOpenAbout = { subScreen = AppSubScreen.ABOUT },
             onBack = { subScreen = AppSubScreen.NONE },
             onUpdateThemeConfig = viewModel::updateThemeConfig,
-            onUpdateMultiValueConfig = viewModel::updateMultiValueConfig
+            onUpdateMultiValueConfig = viewModel::updateMultiValueConfig,
+            backupStatusMessage = backupStatusMessage,
+            onSelectBackupFolder = viewModel::setBackupFolderTreeUri,
+            onSetAutoBackupEnabled = viewModel::setAutoBackupEnabled,
+            onRunBackupNow = viewModel::runManualBackupNow,
+            onRestoreBackupUri = viewModel::restoreBackupFromUri
         )
 
         AppSubScreen.SCANNER -> ScannerScreen(
@@ -497,7 +503,11 @@ fun SonoraAppShell(
                 }
             },
             onSeekTo = viewModel::seekTo,
-            onBack = { subScreen = AppSubScreen.NONE }
+            onBack = { subScreen = AppSubScreen.NONE },
+            contentUri = currentItem?.contentUri.orEmpty(),
+            filePath = currentItem?.filePath.orEmpty(),
+            lyricsFolderTreeUri = settings.lyricsFolderTreeUri,
+            onLyricsFolderSelected = viewModel::setLyricsFolderTreeUri
         )
 
         AppSubScreen.ABOUT -> AboutScreen(onBack = { subScreen = AppSubScreen.SETTINGS })
@@ -524,6 +534,7 @@ fun SonoraAppShell(
                             .hazeSource(hazeState)
                         val activeEntity = entityTarget
                         if (activeEntity != null) {
+                            // Keep EntityDetailScreen outside backdropMod so it never self-samples.
                             EntityDetailScreen(
                                 target = activeEntity,
                                 allTracks = allTracks,
@@ -532,7 +543,7 @@ fun SonoraAppShell(
                                 onOpenAlbum = { album -> entityTarget = EntityPageTarget(EntityKind.ALBUM, album) },
                                 onOpenArtist = { artist -> entityTarget = EntityPageTarget(EntityKind.ARTIST, artist) },
                                 onBack = { entityTarget = null },
-                                modifier = backdropMod
+                                modifier = mod
                             )
                         } else if (isSearchOpen) {
                             SearchScreen(

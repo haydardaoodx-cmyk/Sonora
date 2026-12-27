@@ -107,18 +107,29 @@ fun EntityDetailScreen(
     }
 
     val matchedTracks = remember(target, allTracks, multiValueConfig) {
-        val needle = target.name.trim().lowercase()
+        val rawName = target.name.trim()
+        val needle = rawName.lowercase()
+        val isUnknown = rawName.isEmpty() || rawName.equals("Unknown", ignoreCase = true) ||
+            rawName.equals("Unknown artist", ignoreCase = true) || rawName.equals("Unknown album", ignoreCase = true)
         allTracks.filter { track ->
             when (target.kind) {
-                EntityKind.ARTIST ->
+                EntityKind.ARTIST -> if (isUnknown) {
+                    track.artist.isBlank() && track.albumArtist.isBlank()
+                } else {
                     MultiValueSplitter.split(track.artist, multiValueConfig).any { it.lowercase() == needle } ||
-                        MultiValueSplitter.split(track.albumArtist, multiValueConfig).any { it.lowercase() == needle }
-                EntityKind.ALBUM -> track.album.equals(target.name, ignoreCase = true)
-                EntityKind.GENRE ->
-                    MultiValueSplitter.split(track.genre, multiValueConfig).any { it.lowercase() == needle }
-                EntityKind.YEAR -> track.year?.toString() == target.name
-                EntityKind.COMPOSER ->
-                    MultiValueSplitter.split(track.composer, multiValueConfig).any { it.lowercase() == needle }
+                        MultiValueSplitter.split(track.albumArtist, multiValueConfig).any { it.lowercase() == needle } ||
+                        track.artist.trim().lowercase() == needle
+                }
+                EntityKind.ALBUM -> if (isUnknown) track.album.isBlank() else track.album.trim().equals(rawName, ignoreCase = true)
+                EntityKind.GENRE -> if (isUnknown) track.genre.isBlank() else (
+                    MultiValueSplitter.split(track.genre, multiValueConfig).any { it.lowercase() == needle } ||
+                        track.genre.trim().lowercase() == needle
+                    )
+                EntityKind.YEAR -> if (isUnknown) track.year == null || track.year <= 0 else track.year?.toString() == rawName
+                EntityKind.COMPOSER -> if (isUnknown) track.composer.isBlank() else (
+                    MultiValueSplitter.split(track.composer, multiValueConfig).any { it.lowercase() == needle } ||
+                        track.composer.trim().lowercase() == needle
+                    )
                 EntityKind.MOOD -> true
             }
         }
@@ -131,8 +142,9 @@ fun EntityDetailScreen(
     val albums = remember(matchedTracks) {
         matchedTracks
             .filter { it.album.isNotBlank() }
-            .groupBy { it.album }
-            .entries
+            .groupBy { it.album.trim().lowercase() }
+            .values
+            .map { list -> list.first().album to list }
             .sortedByDescending { (_, list) -> list.maxOfOrNull { it.year ?: 0 } ?: 0 }
     }
 
@@ -151,6 +163,7 @@ fun EntityDetailScreen(
     val shapes = SonoraTheme.tokens.themeConfig.shapes
     val listArtShape = remember(shapes) { shapes.listArtShape() }
     val gridArtShape = remember(shapes) { shapes.gridArtShape() }
+    val displayTitle = target.name.trim().ifBlank { "Unknown ${target.kind.label.lowercase()}" }
 
     Scaffold(
         modifier = modifier.fillMaxSize().sonoraAmbientBackground(),
@@ -179,11 +192,12 @@ fun EntityDetailScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 160.dp, top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Hero header card with artwork & stats
+            // Hero header card — intentionally uses tonal translucent surface instead of self-sampling backdrop!
             item(key = "entity_hero") {
-                GlassSurface(
+                Surface(
                     shape = RoundedCornerShape(30.dp),
-                    tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -196,7 +210,7 @@ fun EntityDetailScreen(
                                 contentUri = headerTrack?.contentUri,
                                 filePath = headerTrack?.filePath,
                                 albumId = headerTrack?.albumId,
-                                contentDescription = target.name,
+                                contentDescription = displayTitle,
                                 shape = gridArtShape,
                                 iconSize = 42.dp,
                                 maxDecodePx = 384,
@@ -205,7 +219,7 @@ fun EntityDetailScreen(
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = target.name,
+                                text = displayTitle,
                                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
@@ -255,7 +269,7 @@ fun EntityDetailScreen(
                 }
                 item(key = "entity_albums_row") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(albums, key = { it.key }) { (albumName, tracks) ->
+                        itemsIndexed(albums, key = { idx, pair -> "alb_${idx}_${pair.first.lowercase()}" }) { _, (albumName, tracks) ->
                             val first = tracks.first()
                             Column(
                                 modifier = Modifier

@@ -1,6 +1,10 @@
 package com.example.feature.more
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -26,6 +31,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,6 +66,8 @@ import com.example.core.designsystem.segmentedCardShape
 import com.example.core.library.data.prefs.HeadphoneBehavior
 import com.example.core.library.data.prefs.SonoraSettings
 import com.example.core.library.tags.MultiValueConfig
+import java.text.DateFormat
+import java.util.Date
 
 /**
  * Clean Phase 10 Settings screen containing ONLY working options in M3 Expressive segmented cards:
@@ -83,7 +91,12 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit,
     onBack: () -> Unit,
     onUpdateThemeConfig: ((ThemeConfig) -> ThemeConfig) -> Unit = {},
-    onUpdateMultiValueConfig: (MultiValueConfig) -> Unit = {}
+    onUpdateMultiValueConfig: (MultiValueConfig) -> Unit = {},
+    backupStatusMessage: String? = null,
+    onSelectBackupFolder: (String) -> Unit = {},
+    onSetAutoBackupEnabled: (Boolean) -> Unit = {},
+    onRunBackupNow: () -> Unit = {},
+    onRestoreBackupUri: (Uri) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -94,6 +107,26 @@ fun SettingsScreen(
     var showShapesSheet by remember { mutableStateOf(false) }
     var showNowPlayingSheet by remember { mutableStateOf(false) }
     var showMultiValueSheet by remember { mutableStateOf(false) }
+
+    val backupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            onSelectBackupFolder(uri.toString())
+        }
+    }
+
+    val restoreFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onRestoreBackupUri(uri)
+    }
 
     Scaffold(
         topBar = {
@@ -333,6 +366,64 @@ fun SettingsScreen(
                             count = 1,
                             onClick = onOpenEditTabs,
                             testTag = "settings_edit_tabs_row"
+                        )
+                    }
+                }
+
+                // Backup & restore (tags, moods, notes, bookmarks, ratings, playlists, lyrics, stats)
+                item(key = "sec_backup") {
+                    val hasFolder = settings.backupFolderTreeUri.isNotBlank()
+                    val lastBackupText = if (settings.lastBackupMs > 0L) {
+                        "Last backup: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(settings.lastBackupMs))}"
+                    } else if (hasFolder) {
+                        "Folder ready • No backup written yet"
+                    } else {
+                        "Pick a folder for automatic daily backups"
+                    }
+                    SettingsSection(title = "Backup & restore") {
+                        SettingsActionRow(
+                            title = "Backup folder",
+                            subtitle = if (hasFolder) "SAF folder connected • Tap to change" else "Choose a folder to save automatic backups",
+                            icon = Icons.Rounded.Folder,
+                            index = 0,
+                            count = 4,
+                            onClick = { backupFolderLauncher.launch(null) },
+                            testTag = "settings_backup_folder_row"
+                        )
+                        SettingsSwitchRow(
+                            title = "Automatic daily backup",
+                            subtitle = if (hasFolder) "Saves newest 5 backups automatically" else "Select a backup folder first",
+                            checked = settings.autoBackupEnabled && hasFolder,
+                            onCheckedChange = { checked ->
+                                if (checked && !hasFolder) {
+                                    backupFolderLauncher.launch(null)
+                                } else {
+                                    onSetAutoBackupEnabled(checked)
+                                }
+                            },
+                            index = 1,
+                            count = 4
+                        )
+                        SettingsActionRow(
+                            title = "Back up now",
+                            subtitle = backupStatusMessage ?: lastBackupText,
+                            icon = Icons.Rounded.Backup,
+                            index = 2,
+                            count = 4,
+                            onClick = {
+                                if (!hasFolder) backupFolderLauncher.launch(null)
+                                else onRunBackupNow()
+                            },
+                            testTag = "settings_backup_now_row"
+                        )
+                        SettingsActionRow(
+                            title = "Restore from backup",
+                            subtitle = "Restore tags, moods, notes, bookmarks & ratings",
+                            icon = Icons.Rounded.Restore,
+                            index = 3,
+                            count = 4,
+                            onClick = { restoreFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            testTag = "settings_restore_backup_row"
                         )
                     }
                 }

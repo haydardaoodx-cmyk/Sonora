@@ -1,28 +1,89 @@
 package com.example.core.designsystem
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.star
+import androidx.graphics.shapes.toPath
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
+
+private const val DISSOLVE_AGSL = """
+uniform shader content;
+uniform float2 uSize;
+uniform float uProgress;
+uniform float uIncoming;
+
+float hash(float2 p) {
+    return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+}
+
+half4 main(float2 frag) {
+    half4 col = content.eval(frag);
+    float2 cell = floor(frag / 14.0);
+    float n = hash(cell);
+    float cutoff = uProgress;
+    if (uIncoming > 0.5) {
+        float mask = smoothstep(cutoff + 0.08, cutoff - 0.08, n);
+        return col * half(mask);
+    } else {
+        float mask = smoothstep(cutoff - 0.08, cutoff + 0.08, n);
+        return col * half(mask);
+    }
+}
+"""
+
+private class MorphProgressShape(
+    private val morph: Morph,
+    private val progressProvider: () -> Float
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val rawPath = android.graphics.Path()
+        morph.toPath(progressProvider().coerceIn(0f, 1f), rawPath)
+        val path = rawPath.asComposePath()
+        val m = Matrix()
+        m.scale(size.width, size.height)
+        path.transform(m)
+        return Outline.Generic(path)
+    }
+}
 
 /**
- * Animated track artwork switcher supporting all 8 distinct transitions + Random,
- * respecting next/previous direction and system reduce-motion settings.
+ * Dual-layer 450ms artwork transition container:
+ * - Keeps BOTH outgoing and incoming items composed simultaneously until the animation finishes.
+ * - Drives both layers from ONE single progress value (0f → 1f) applied strictly in graphicsLayer / draw.
+ * - Honors next/previous direction for both manual skips and automatic track transitions.
+ * - Distinct real implementations for Slide, Cube, Flip (180° swap at 90°), Card toss, Zoom through,
+ *   Shape morph (graphics-shapes), Vinyl swap, and Dissolve (AGSL on API 33+, crossfade below).
  */
 @Composable
 fun <T> SonoraTrackTransition(
@@ -33,82 +94,223 @@ fun <T> SonoraTrackTransition(
     content: @Composable (T) -> Unit
 ) {
     val reduceMotion = SonoraTheme.tokens.motion.reduceMotion
-    val resolved = remember(targetKey, transitionId) {
-        if (transitionId == TrackTransitionId.RANDOM) {
-            val concrete = TrackTransitionId.concrete
-            val idx = abs(targetKey.hashCode()) % concrete.size
-            concrete[idx]
-        } else {
-            transitionId
-        }
-    }
-    val dir = if (forwardDirection) 1 else -1
+    val progress = remember { Animatable(1f) }
+    var outgoingKey by remember { mutableStateOf<T?>(null) }
+    var incomingKey by remember { mutableStateOf(targetKey) }
+    var activeTransition by remember { mutableStateOf(resolveConcrete(transitionId, targetKey)) }
+    var activeDir by remember { mutableFloatStateOf(if (forwardDirection) 1f else -1f) }
 
-    AnimatedContent(
-        targetState = targetKey,
-        modifier = modifier,
-        label = "track_transition_${resolved.id}",
-        transitionSpec = {
+    val startPolygon = remember {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 8,
+            radius = 0.5f,
+            innerRadius = 0.36f,
+            rounding = CornerRounding(0.18f),
+            centerX = 0.5f,
+            centerY = 0.5f
+        )
+    }
+    val endPolygon = remember {
+        RoundedPolygon(
+            vertices = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f),
+            rounding = CornerRounding(0.14f)
+        )
+    }
+    val morphObj = remember(startPolygon, endPolygon) { Morph(startPolygon, endPolygon) }
+    val morphShape = remember(morphObj) {
+        MorphProgressShape(morphObj) { progress.value }
+    }
+
+    LaunchedEffect(targetKey) {
+        if (targetKey != incomingKey) {
+            outgoingKey = incomingKey
+            incomingKey = targetKey
+            activeTransition = resolveConcrete(transitionId, targetKey)
+            activeDir = if (forwardDirection) 1f else -1f
             if (reduceMotion) {
-                (fadeIn(tween(120)) togetherWith fadeOut(tween(120))).using(SizeTransform(clip = false))
+                progress.snapTo(1f)
+                outgoingKey = null
             } else {
-                buildTrackTransform(resolved, dir).using(SizeTransform(clip = false))
+                progress.snapTo(0f)
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
+                )
+                outgoingKey = null
             }
         }
-    ) { state ->
-        content(state)
+    }
+
+    val outgoingShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(DISSOLVE_AGSL) }.getOrNull()
+        } else null
+    }
+    val incomingShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(DISSOLVE_AGSL) }.getOrNull()
+        } else null
+    }
+
+    Box(modifier = modifier) {
+        val out = outgoingKey
+        val dir = activeDir
+        val tx = activeTransition
+
+        if (out != null && progress.value < 1f) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        val w = size.width.coerceAtLeast(1f)
+                        cameraDistance = 16f * density
+                        when (tx) {
+                            TrackTransitionId.SLIDE -> {
+                                translationX = -w * p * dir
+                            }
+                            TrackTransitionId.CUBE -> {
+                                transformOrigin = TransformOrigin(if (dir > 0f) 1f else 0f, 0.5f)
+                                translationX = -w * p * dir
+                                rotationY = -90f * p * dir
+                                alpha = 1f - p * 0.15f
+                            }
+                            TrackTransitionId.FLIP -> {
+                                transformOrigin = TransformOrigin(0.5f, 0.5f)
+                                rotationY = -180f * p * dir
+                                alpha = if (p < 0.5f) 1f else 0f
+                            }
+                            TrackTransitionId.CARD_TOSS -> {
+                                translationX = -w * 1.15f * p * dir
+                                translationY = -sin(p * PI).toFloat() * size.height * 0.14f
+                                rotationZ = -24f * p * dir
+                                scaleX = 1f - 0.08f * p
+                                scaleY = 1f - 0.08f * p
+                                alpha = 1f - (p * p)
+                            }
+                            TrackTransitionId.ZOOM_THROUGH -> {
+                                val s = if (dir > 0f) 1f + 0.65f * p else 1f - 0.45f * p
+                                scaleX = s
+                                scaleY = s
+                                alpha = 1f - p
+                            }
+                            TrackTransitionId.SHAPE_MORPH -> {
+                                scaleX = 1f - 0.18f * p
+                                scaleY = 1f - 0.18f * p
+                                alpha = 1f - p
+                            }
+                            TrackTransitionId.VINYL_SWAP -> {
+                                translationX = -w * 1.1f * p * dir
+                                rotationZ = -220f * p * dir
+                                scaleX = 1f - 0.15f * p
+                                scaleY = 1f - 0.15f * p
+                                alpha = 1f - p * 0.4f
+                            }
+                            TrackTransitionId.DISSOLVE, TrackTransitionId.RANDOM -> {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && outgoingShader != null) {
+                                    outgoingShader.setFloatUniform("uSize", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                                    outgoingShader.setFloatUniform("uProgress", p)
+                                    outgoingShader.setFloatUniform("uIncoming", 0f)
+                                    renderEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(outgoingShader, "content").asComposeRenderEffect()
+                                } else {
+                                    alpha = 1f - p
+                                }
+                            }
+                        }
+                    }
+            ) {
+                content(out)
+            }
+        }
+
+        val incomingModifier = Modifier
+            .graphicsLayer {
+                val p = progress.value.coerceIn(0f, 1f)
+                if (out == null || p >= 1f) {
+                    translationX = 0f
+                    translationY = 0f
+                    rotationY = 0f
+                    rotationZ = 0f
+                    scaleX = 1f
+                    scaleY = 1f
+                    alpha = 1f
+                    renderEffect = null
+                    return@graphicsLayer
+                }
+                val w = size.width.coerceAtLeast(1f)
+                cameraDistance = 16f * density
+                when (tx) {
+                    TrackTransitionId.SLIDE -> {
+                        translationX = w * (1f - p) * dir
+                    }
+                    TrackTransitionId.CUBE -> {
+                        transformOrigin = TransformOrigin(if (dir > 0f) 0f else 1f, 0.5f)
+                        translationX = w * (1f - p) * dir
+                        rotationY = 90f * (1f - p) * dir
+                        alpha = 0.85f + 0.15f * p
+                    }
+                    TrackTransitionId.FLIP -> {
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        rotationY = 180f * (1f - p) * dir
+                        alpha = if (p >= 0.5f) 1f else 0f
+                    }
+                    TrackTransitionId.CARD_TOSS -> {
+                        val s = 0.80f + 0.20f * p
+                        scaleX = s
+                        scaleY = s
+                        alpha = 0.55f + 0.45f * p
+                    }
+                    TrackTransitionId.ZOOM_THROUGH -> {
+                        val s = if (dir > 0f) 0.58f + 0.42f * p else 1.55f - 0.55f * p
+                        scaleX = s
+                        scaleY = s
+                        alpha = p
+                    }
+                    TrackTransitionId.SHAPE_MORPH -> {
+                        val s = 0.72f + 0.28f * p
+                        scaleX = s
+                        scaleY = s
+                        alpha = 0.35f + 0.65f * p
+                    }
+                    TrackTransitionId.VINYL_SWAP -> {
+                        translationX = w * 1.1f * (1f - p) * dir
+                        rotationZ = 220f * (1f - p) * dir
+                        scaleX = 0.85f + 0.15f * p
+                        scaleY = 0.85f + 0.15f * p
+                        alpha = 0.6f + 0.4f * p
+                    }
+                    TrackTransitionId.DISSOLVE, TrackTransitionId.RANDOM -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && incomingShader != null) {
+                            incomingShader.setFloatUniform("uSize", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                            incomingShader.setFloatUniform("uProgress", p)
+                            incomingShader.setFloatUniform("uIncoming", 1f)
+                            renderEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(incomingShader, "content").asComposeRenderEffect()
+                        } else {
+                            alpha = p
+                        }
+                    }
+                }
+            }
+            .then(
+                if (out != null && tx == TrackTransitionId.SHAPE_MORPH && progress.value < 1f) {
+                    Modifier.clip(morphShape)
+                } else {
+                    Modifier
+                }
+            )
+
+        Box(modifier = incomingModifier) {
+            content(incomingKey)
+        }
     }
 }
 
-private fun buildTrackTransform(id: TrackTransitionId, dir: Int): ContentTransform = when (id) {
-    TrackTransitionId.SLIDE -> {
-        (slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { it * dir / 2 } + fadeIn(tween(260))) togetherWith
-            (slideOutHorizontally(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMedium)) { -it * dir / 2 } + fadeOut(tween(200)))
+private fun <T> resolveConcrete(id: TrackTransitionId, key: T): TrackTransitionId =
+    if (id == TrackTransitionId.RANDOM) {
+        val list = TrackTransitionId.concrete
+        list[abs(key.hashCode()) % list.size]
+    } else {
+        id
     }
-
-    TrackTransitionId.CUBE -> {
-        (slideInHorizontally(tween(380)) { (it * 0.65f * dir).toInt() } +
-            scaleIn(tween(380), initialScale = 0.78f, transformOrigin = TransformOrigin(if (dir > 0) 0f else 1f, 0.5f)) +
-            fadeIn(tween(260))) togetherWith
-            (slideOutHorizontally(tween(360)) { (-it * 0.65f * dir).toInt() } +
-                scaleOut(tween(360), targetScale = 0.78f, transformOrigin = TransformOrigin(if (dir > 0) 1f else 0f, 0.5f)) +
-                fadeOut(tween(220)))
-    }
-
-    TrackTransitionId.FLIP -> {
-        (scaleIn(tween(360), initialScale = 0.65f) + fadeIn(tween(240))) togetherWith
-            (scaleOut(tween(300), targetScale = 0.65f) + fadeOut(tween(180)))
-    }
-
-    TrackTransitionId.SHAPE_MORPH -> {
-        (scaleIn(spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.55f) + fadeIn(tween(280))) togetherWith
-            (scaleOut(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium), targetScale = 1.15f) + fadeOut(tween(220)))
-    }
-
-    TrackTransitionId.ZOOM_THROUGH -> {
-        (scaleIn(tween(360), initialScale = if (dir > 0) 0.72f else 1.28f) + fadeIn(tween(280))) togetherWith
-            (scaleOut(tween(320), targetScale = if (dir > 0) 1.28f else 0.72f) + fadeOut(tween(220)))
-    }
-
-    TrackTransitionId.CARD_TOSS -> {
-        (slideInHorizontally(spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) { (it * 0.85f * dir).toInt() } +
-            scaleIn(tween(340), initialScale = 0.84f) + fadeIn(tween(240))) togetherWith
-            (slideOutHorizontally(tween(300)) { (-it * dir) } +
-                scaleOut(tween(300), targetScale = 0.76f) + fadeOut(tween(220)))
-    }
-
-    TrackTransitionId.VINYL_SWAP -> {
-        (slideInHorizontally(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow)) { (it * dir) } +
-            fadeIn(tween(320))) togetherWith
-            (slideOutHorizontally(tween(320)) { (-it * 0.45f * dir).toInt() } +
-                scaleOut(tween(320), targetScale = 0.82f) + fadeOut(tween(260)))
-    }
-
-    TrackTransitionId.DISSOLVE, TrackTransitionId.RANDOM -> {
-        (fadeIn(tween(420)) + scaleIn(tween(420), initialScale = 1.06f)) togetherWith
-            (fadeOut(tween(380)) + scaleOut(tween(380), targetScale = 0.94f))
-    }
-}
 
 /**
  * Helper modifier adding subtle 3D rotation hint during artwork transitions without clipping halos.

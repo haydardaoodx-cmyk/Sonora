@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -56,18 +58,29 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -117,6 +130,19 @@ fun SonoraFloatingBottomBar(
     val barShape = RoundedCornerShape(36.dp)
     val cs = MaterialTheme.colorScheme
 
+    val scrollState = rememberScrollState()
+    val tabBounds = remember { mutableStateMapOf<String, Pair<Int, Int>>() } // tabId -> (leftPx, widthPx)
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+
+    // Keep the selected tab visible whenever the selection or tab list changes.
+    LaunchedEffect(selectedTab, visibleTabs, viewportWidthPx) {
+        val bounds = tabBounds[selectedTab.id] ?: return@LaunchedEffect
+        val (left, width) = bounds
+        if (viewportWidthPx <= 0) return@LaunchedEffect
+        val desired = (left + width / 2 - viewportWidthPx / 2).coerceIn(0, scrollState.maxValue)
+        scrollState.animateScrollTo(desired)
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -130,7 +156,7 @@ fun SonoraFloatingBottomBar(
             tintColor = cs.surfaceContainerHigh,
             modifier = Modifier
                 .weight(1f)
-                .height(72.dp)
+                .height(68.dp)
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -142,116 +168,176 @@ fun SonoraFloatingBottomBar(
                 )
                 .testTag("floating_bottom_bar")
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(72.dp)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 7.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
+                    .fillMaxHeight()
+                    .onSizeChanged { viewportWidthPx = it.width }
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        val fadePx = 18.dp.toPx()
+                        if (scrollState.value > 2) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black),
+                                    startX = 0f,
+                                    endX = fadePx
+                                ),
+                                size = Size(fadePx, size.height),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                        if (scrollState.value < scrollState.maxValue - 2) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Black, Color.Transparent),
+                                    startX = size.width - fadePx,
+                                    endX = size.width
+                                ),
+                                topLeft = Offset(size.width - fadePx, 0f),
+                                size = Size(fadePx, size.height),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                    }
             ) {
-                visibleTabs.forEach { tab ->
-                    val selected = !isSearchSelected && selectedTab == tab
-                    val pillColor by animateColorAsState(
-                        targetValue = if (selected) cs.primary else Color.Transparent,
-                        animationSpec = motion.expressiveSpring(),
-                        label = "nav_pill_${tab.id}"
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) cs.onPrimary else cs.onSurfaceVariant,
-                        animationSpec = motion.snappySpring(),
-                        label = "nav_fg_${tab.id}"
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.12f else 1.0f,
-                        animationSpec = motion.expressiveSpring(),
-                        label = "nav_icon_scale_${tab.id}"
-                    )
-                    val hPad by animateDpAsState(
-                        targetValue = if (selected) 18.dp else 14.dp,
-                        animationSpec = motion.expressiveSpring(),
-                        label = "nav_pad_${tab.id}"
-                    )
-                    val interaction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .height(58.dp)
-                            .clip(CircleShape)
-                            .background(
-                                brush = if (selected) {
-                                    Brush.horizontalGradient(
-                                        listOf(pillColor, cs.tertiary.copy(alpha = 0.85f))
-                                    )
-                                } else {
-                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                                }
-                            )
+                Row(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .horizontalScroll(scrollState)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    visibleTabs.forEach { tab ->
+                        val selected = !isSearchSelected && selectedTab == tab
+                        val pillTint by animateColorAsState(
+                            targetValue = if (selected) cs.primary.copy(alpha = 0.28f) else Color.Transparent,
+                            animationSpec = motion.expressiveSpring(),
+                            label = "nav_pill_${tab.id}"
+                        )
+                        val contentColor by animateColorAsState(
+                            targetValue = if (selected) cs.primary else cs.onSurfaceVariant,
+                            animationSpec = motion.snappySpring(),
+                            label = "nav_fg_${tab.id}"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.08f else 1.0f,
+                            animationSpec = motion.expressiveSpring(),
+                            label = "nav_icon_scale_${tab.id}"
+                        )
+                        val hPad by animateDpAsState(
+                            targetValue = if (selected) 16.dp else 13.dp,
+                            animationSpec = motion.expressiveSpring(),
+                            label = "nav_pad_${tab.id}"
+                        )
+                        val interaction = remember { MutableInteractionSource() }
+
+                        val tabModifier = Modifier
+                            .height(54.dp)
+                            .onGloballyPositioned { coords ->
+                                tabBounds[tab.id] = coords.positionInParent().x.toInt() to coords.size.width
+                            }
                             .squishyPress(interaction)
-                            .combinedClickable(
-                                interactionSource = interaction,
-                                indication = ripple(),
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (selected) onRetapTab(tab) else onSelectTab(tab)
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onLongPressEditTabs()
+                            .testTag("nav_tab_${tab.id}")
+
+                        if (selected) {
+                            // Selected tab uses the chosen glass style with a solid tint (NO gradient).
+                            GlassSurface(
+                                shape = CircleShape,
+                                tintColor = cs.primary,
+                                config = SonoraTheme.tokens.themeConfig.glass.copy(
+                                    tintAlpha = SonoraTheme.tokens.themeConfig.glass.tintAlpha.coerceIn(0.32f, 0.72f)
+                                ),
+                                modifier = tabModifier
+                                    .combinedClickable(
+                                        interactionSource = interaction,
+                                        indication = ripple(),
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onRetapTab(tab)
+                                        },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onLongPressEditTabs()
+                                        }
+                                    )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .background(pillTint)
+                                        .padding(horizontal = hPad),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = tab.icon(true),
+                                        contentDescription = tab.label,
+                                        tint = cs.onPrimary,
+                                        modifier = Modifier
+                                            .size(23.dp)
+                                            .graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            }
+                                    )
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = cs.onPrimary,
+                                        maxLines = 1
+                                    )
                                 }
-                            )
-                            .padding(horizontal = hPad)
-                            .testTag("nav_tab_${tab.id}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Icon(
-                                imageVector = tab.icon(selected),
-                                contentDescription = tab.label,
-                                tint = contentColor,
-                                modifier = Modifier
-                                    .size(25.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                            )
-                            if (selected) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = contentColor,
-                                    maxLines = 1
+                            }
+                        } else {
+                            Box(
+                                modifier = tabModifier
+                                    .clip(CircleShape)
+                                    .combinedClickable(
+                                        interactionSource = interaction,
+                                        indication = ripple(),
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectTab(tab)
+                                        },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onLongPressEditTabs()
+                                        }
+                                    )
+                                    .padding(horizontal = hPad),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon(false),
+                                    contentDescription = tab.label,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(23.dp)
                                 )
                             }
                         }
                     }
+                    // Trailing breathing room ensures the last icon is never clipped.
+                    Spacer(modifier = Modifier.width(6.dp))
                 }
             }
         }
 
-        // Separate shaped Search button — zero drop shadow, crisp 1dp edge highlight
+        // Square locked glass Search button — zero stretching, matches the active glass style.
         val searchInteraction = remember { MutableInteractionSource() }
         val searchBg by animateColorAsState(
             targetValue = if (isSearchSelected) cs.primary else cs.tertiaryContainer,
             animationSpec = motion.snappySpring(),
             label = "search_bg"
         )
-        Box(
+        GlassSurface(
+            shape = searchShape,
+            tintColor = searchBg,
             modifier = Modifier
-                .size(66.dp)
-                .clip(searchShape)
-                .background(searchBg)
-                .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        listOf(Color.White.copy(alpha = 0.65f), Color.White.copy(alpha = 0.12f))
-                    ),
-                    shape = searchShape
-                )
+                .size(64.dp)
+                .aspectRatio(1f)
                 .squishyPress(searchInteraction)
                 .combinedClickable(
                     interactionSource = searchInteraction,
@@ -261,15 +347,19 @@ fun SonoraFloatingBottomBar(
                         onOpenSearch()
                     }
                 )
-                .testTag("nav_search_button"),
-            contentAlignment = Alignment.Center
+                .testTag("nav_search_button")
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = "Search library",
-                tint = if (isSearchSelected) cs.onPrimary else cs.onTertiaryContainer,
-                modifier = Modifier.size(28.dp)
-            )
+            Box(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search library",
+                    tint = if (isSearchSelected) cs.onPrimary else cs.onTertiaryContainer,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
         }
     }
 }

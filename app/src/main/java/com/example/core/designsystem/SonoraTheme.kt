@@ -155,7 +155,7 @@ fun SonoraTheme(
         )
     }
 
-    val colorAnimSpec = if (systemReduceMotion) tween<Color>(0) else tween<Color>(520)
+    val colorAnimSpec = if (systemReduceMotion) tween<Color>(0) else tween<Color>(500)
     val primary by animateColorAsState(targetScheme.primary, colorAnimSpec, label = "primary")
     val onPrimary by animateColorAsState(targetScheme.onPrimary, colorAnimSpec, label = "onPrimary")
     val primaryContainer by animateColorAsState(targetScheme.primaryContainer, colorAnimSpec, label = "primaryContainer")
@@ -169,12 +169,25 @@ fun SonoraTheme(
     val tertiaryContainer by animateColorAsState(targetScheme.tertiaryContainer, colorAnimSpec, label = "tertiaryContainer")
     val onTertiaryContainer by animateColorAsState(targetScheme.onTertiaryContainer, colorAnimSpec, label = "onTertiaryContainer")
     val background by animateColorAsState(targetScheme.background, colorAnimSpec, label = "background")
+    val onBackground by animateColorAsState(targetScheme.onBackground, colorAnimSpec, label = "onBackground")
     val surface by animateColorAsState(targetScheme.surface, colorAnimSpec, label = "surface")
+    val onSurface by animateColorAsState(targetScheme.onSurface, colorAnimSpec, label = "onSurface")
+    val surfaceVariant by animateColorAsState(targetScheme.surfaceVariant, colorAnimSpec, label = "surfaceVariant")
+    val onSurfaceVariant by animateColorAsState(targetScheme.onSurfaceVariant, colorAnimSpec, label = "onSurfaceVariant")
     val surfaceContainerLowest by animateColorAsState(targetScheme.surfaceContainerLowest, colorAnimSpec, label = "surfaceLowest")
     val surfaceContainerLow by animateColorAsState(targetScheme.surfaceContainerLow, colorAnimSpec, label = "surfaceLow")
     val surfaceContainer by animateColorAsState(targetScheme.surfaceContainer, colorAnimSpec, label = "surfaceContainer")
     val surfaceContainerHigh by animateColorAsState(targetScheme.surfaceContainerHigh, colorAnimSpec, label = "surfaceHigh")
     val surfaceContainerHighest by animateColorAsState(targetScheme.surfaceContainerHighest, colorAnimSpec, label = "surfaceHighest")
+    val outline by animateColorAsState(targetScheme.outline, colorAnimSpec, label = "outline")
+    val outlineVariant by animateColorAsState(targetScheme.outlineVariant, colorAnimSpec, label = "outlineVariant")
+    val inverseSurface by animateColorAsState(targetScheme.inverseSurface, colorAnimSpec, label = "inverseSurface")
+    val inverseOnSurface by animateColorAsState(targetScheme.inverseOnSurface, colorAnimSpec, label = "inverseOnSurface")
+    val inversePrimary by animateColorAsState(targetScheme.inversePrimary, colorAnimSpec, label = "inversePrimary")
+    val error by animateColorAsState(targetScheme.error, colorAnimSpec, label = "error")
+    val onError by animateColorAsState(targetScheme.onError, colorAnimSpec, label = "onError")
+    val errorContainer by animateColorAsState(targetScheme.errorContainer, colorAnimSpec, label = "errorContainer")
+    val onErrorContainer by animateColorAsState(targetScheme.onErrorContainer, colorAnimSpec, label = "onErrorContainer")
 
     val colorScheme = targetScheme.copy(
         primary = primary,
@@ -190,12 +203,25 @@ fun SonoraTheme(
         tertiaryContainer = tertiaryContainer,
         onTertiaryContainer = onTertiaryContainer,
         background = background,
+        onBackground = onBackground,
         surface = surface,
+        onSurface = onSurface,
+        surfaceVariant = surfaceVariant,
+        onSurfaceVariant = onSurfaceVariant,
         surfaceContainerLowest = surfaceContainerLowest,
         surfaceContainerLow = surfaceContainerLow,
         surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceContainerHigh,
-        surfaceContainerHighest = surfaceContainerHighest
+        surfaceContainerHighest = surfaceContainerHighest,
+        outline = outline,
+        outlineVariant = outlineVariant,
+        inverseSurface = inverseSurface,
+        inverseOnSurface = inverseOnSurface,
+        inversePrimary = inversePrimary,
+        error = error,
+        onError = onError,
+        errorContainer = errorContainer,
+        onErrorContainer = onErrorContainer
     )
 
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl

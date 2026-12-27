@@ -78,14 +78,18 @@ object MultiValueSplitter {
         var tokenIndex = 0
 
         config.exceptions
+            .filter { it.isNotBlank() }
             .sortedByDescending { it.length }
             .forEach { exception ->
-                val idx = working.indexOf(exception, ignoreCase = true)
-                if (idx >= 0) {
+                var searchFrom = 0
+                while (true) {
+                    val idx = working.indexOf(exception, startIndex = searchFrom, ignoreCase = true)
+                    if (idx < 0) break
                     val token = "\uE000${tokenIndex++}\uE001"
                     val original = working.substring(idx, idx + exception.length)
                     placeholders[token] = original
                     working = working.replaceRange(idx, idx + exception.length, token)
+                    searchFrom = idx + token.length
                 }
             }
 
@@ -103,18 +107,17 @@ object MultiValueSplitter {
         var parts = listOf(working)
         for (sep in orderedSeps) {
             val regex = when {
-                sep.any { it.isLetter() } -> Regex("""\s*${Regex.escape(sep.trim())}\s*""", RegexOption.IGNORE_CASE)
+                sep.any { it.isLetter() } -> {
+                    val cleanSep = sep.trim()
+                    if (cleanSep.isEmpty()) continue
+                    val leftBound = if (cleanSep.first().isLetterOrDigit()) """(?<![\p{L}\p{N}])""" else ""
+                    val rightBound = if (cleanSep.last().isLetterOrDigit()) """(?![\p{L}\p{N}])""" else ""
+                    Regex("""\s*$leftBound${Regex.escape(cleanSep)}$rightBound\s*""", RegexOption.IGNORE_CASE)
+                }
                 sep == "." -> Regex("""\s*\.\s+""")
                 else -> Regex("""\s*${Regex.escape(sep)}\s*""")
             }
-            parts = parts.flatMap { chunk ->
-                if (chunk.contains("\uE000") && sep != ";" && sep != "," && sep != "/") {
-                    // Only break around placeholders if the separator appears outside them.
-                    regex.split(chunk)
-                } else {
-                    regex.split(chunk)
-                }
-            }
+            parts = parts.flatMap { chunk -> regex.split(chunk) }
         }
 
         return parts

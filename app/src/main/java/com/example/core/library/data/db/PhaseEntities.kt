@@ -151,6 +151,33 @@ data class ScrobbleQueueEntity(
     val synced: Boolean = false
 )
 
+/**
+ * Normalized multi-value artist & genre relations populated via MultiValueSplitter
+ * so Artists, Album Artists, Genres, counts, and detail pages stay in sync.
+ */
+@Entity(
+    tableName = "track_artist_relations",
+    primaryKeys = ["trackId", "nameKey", "isAlbumArtist"],
+    indices = [Index(value = ["nameKey"]), Index(value = ["isAlbumArtist"])]
+)
+data class TrackArtistRelationEntity(
+    val trackId: Long,
+    val name: String,
+    val nameKey: String,
+    val isAlbumArtist: Boolean
+)
+
+@Entity(
+    tableName = "track_genre_relations",
+    primaryKeys = ["trackId", "nameKey"],
+    indices = [Index(value = ["nameKey"])]
+)
+data class TrackGenreRelationEntity(
+    val trackId: Long,
+    val name: String,
+    val nameKey: String
+)
+
 @Dao
 interface PhaseDao {
     // Playlist folders & meta
@@ -333,6 +360,9 @@ interface PhaseDao {
     @Query("SELECT * FROM bookmarks WHERE fingerprint = :fingerprint ORDER BY positionMs ASC")
     fun observeBookmarks(fingerprint: String): Flow<List<BookmarkEntity>>
 
+    @Query("SELECT * FROM bookmarks ORDER BY createdAtMs ASC")
+    suspend fun getAllBookmarksSnapshot(): List<BookmarkEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBookmark(bookmark: BookmarkEntity): Long
 
@@ -361,6 +391,66 @@ interface PhaseDao {
 
     @Query("DELETE FROM scrobble_queue")
     suspend fun clearScrobbleQueue()
+
+    // Multi-value artist & genre relations
+    @Query(
+        """
+        SELECT r.name AS name,
+               COUNT(DISTINCT r.trackId) AS trackCount,
+               COUNT(DISTINCT NULLIF(t.album, '')) AS albumCount
+        FROM track_artist_relations r
+        JOIN tracks t ON t.id = r.trackId
+        WHERE t.isMissing = 0 AND r.isAlbumArtist = 0
+        GROUP BY r.nameKey
+        ORDER BY r.name COLLATE NOCASE ASC
+        """
+    )
+    fun observeSplitArtists(): Flow<List<ArtistSummary>>
+
+    @Query(
+        """
+        SELECT r.name AS name,
+               COUNT(DISTINCT r.trackId) AS trackCount,
+               COUNT(DISTINCT NULLIF(t.album, '')) AS albumCount
+        FROM track_artist_relations r
+        JOIN tracks t ON t.id = r.trackId
+        WHERE t.isMissing = 0 AND r.isAlbumArtist = 1
+        GROUP BY r.nameKey
+        ORDER BY r.name COLLATE NOCASE ASC
+        """
+    )
+    fun observeSplitAlbumArtists(): Flow<List<ArtistSummary>>
+
+    @Query(
+        """
+        SELECT r.name AS name,
+               COUNT(DISTINCT r.trackId) AS trackCount
+        FROM track_genre_relations r
+        JOIN tracks t ON t.id = r.trackId
+        WHERE t.isMissing = 0
+        GROUP BY r.nameKey
+        ORDER BY r.name COLLATE NOCASE ASC
+        """
+    )
+    fun observeSplitGenres(): Flow<List<GroupSummary>>
+
+    @Query("SELECT COUNT(DISTINCT nameKey) FROM track_artist_relations WHERE isAlbumArtist = 0")
+    fun observeSplitArtistCount(): Flow<Int>
+
+    @Query("DELETE FROM track_artist_relations")
+    suspend fun clearArtistRelations()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertArtistRelations(items: List<TrackArtistRelationEntity>)
+
+    @Query("DELETE FROM track_genre_relations")
+    suspend fun clearGenreRelations()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGenreRelations(items: List<TrackGenreRelationEntity>)
+
+    @Query("SELECT COUNT(*) FROM track_artist_relations")
+    suspend fun countArtistRelations(): Int
 }
 
 data class TrackPlayStatsSummary(
@@ -397,6 +487,20 @@ object SonoraPhaseMigrations {
             // Non-destructive upgrade ensuring composite lookup index exists on play_events.
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_play_events_fingerprint` ON `play_events` (`fingerprint`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_play_events_playedAtMs` ON `play_events` (`playedAtMs`)")
+        }
+    }
+
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `track_artist_relations` (`trackId` INTEGER NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `isAlbumArtist` INTEGER NOT NULL, PRIMARY KEY(`trackId`, `nameKey`, `isAlbumArtist`))"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_track_artist_relations_nameKey` ON `track_artist_relations` (`nameKey`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_track_artist_relations_isAlbumArtist` ON `track_artist_relations` (`isAlbumArtist`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `track_genre_relations` (`trackId` INTEGER NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, PRIMARY KEY(`trackId`, `nameKey`))"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_track_genre_relations_nameKey` ON `track_genre_relations` (`nameKey`)")
         }
     }
 }

@@ -1,11 +1,13 @@
 package com.example.ui
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.audio.AudioCapabilitiesDetector
 import com.example.core.audio.HardwareAudioCapabilities
+import com.example.core.companion.AutoBackupWorker
 import com.example.core.audio.dsp.DspConfig
 import com.example.core.audio.playback.PlaybackUiState
 import com.example.core.audio.playback.SonoraPlayerController
@@ -93,8 +95,10 @@ class SonoraViewModel @Inject constructor(
 
     val playbackState: StateFlow<PlaybackUiState> = playerController.state
 
-    private val _albumArtAccent = MutableStateFlow<Color?>(null)
-    val albumArtAccent: StateFlow<Color?> = _albumArtAccent.asStateFlow()
+    val albumArtAccent: StateFlow<Color?> = playerController.artworkAccent
+
+    private val _backupStatusMessage = MutableStateFlow<String?>(null)
+    val backupStatusMessage: StateFlow<String?> = _backupStatusMessage.asStateFlow()
 
     private val _discoveredFolders = MutableStateFlow<List<DiscoveredFolder>>(emptyList())
     val discoveredFolders: StateFlow<List<DiscoveredFolder>> = _discoveredFolders.asStateFlow()
@@ -170,10 +174,13 @@ class SonoraViewModel @Inject constructor(
         refreshAudioCapabilities()
         playerController.connect()
         hub.ensureDefaultMoods()
+        viewModelScope.launch(Dispatchers.IO) {
+            libraryRepo.ensureMultiValueRelationsIndexed()
+        }
     }
 
-    fun setAlbumArtAccent(color: Color?) {
-        _albumArtAccent.value = color
+    fun setAlbumArtAccent(@Suppress("UNUSED_PARAMETER") color: Color?) {
+        // Root artwork accent is now driven directly from Player.Listener.onMediaItemTransition.
     }
 
     fun refreshDiscoveredFolders() {
@@ -436,7 +443,70 @@ class SonoraViewModel @Inject constructor(
     }
 
     fun updateMultiValueConfig(config: MultiValueConfig) {
-        viewModelScope.launch { settingsRepo.updateMultiValueConfig { config } }
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepo.updateMultiValueConfig { config }
+            libraryRepo.reindexMultiValueRelations(config)
+        }
+    }
+
+    fun setLyricsFolderTreeUri(uriString: String) {
+        viewModelScope.launch { settingsRepo.setLyricsFolderTreeUri(uriString) }
+    }
+
+    fun setBackupFolderTreeUri(uriString: String) {
+        viewModelScope.launch {
+            settingsRepo.setBackupFolderTreeUri(uriString)
+            _backupStatusMessage.value = "Backup folder connected"
+            if (settings.value.autoBackupEnabled) {
+                AutoBackupWorker.schedule(appContext, true)
+            }
+        }
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setAutoBackupEnabled(enabled)
+            AutoBackupWorker.schedule(appContext, enabled && settings.value.backupFolderTreeUri.isNotBlank())
+            _backupStatusMessage.value = if (enabled) "Daily auto-backup scheduled" else "Auto-backup paused"
+        }
+    }
+
+    fun runManualBackupNow() {
+        val treeUri = settings.value.backupFolderTreeUri
+        if (treeUri.isBlank()) {
+            _backupStatusMessage.value = "Pick a backup folder first"
+            return
+        }
+        _backupStatusMessage.value = "Writing backup..."
+        viewModelScope.launch(Dispatchers.IO) {
+            val fileName = AutoBackupWorker.writeBackupToSafFolder(
+                context = appContext,
+                database = database,
+                settingsRepo = settingsRepo,
+                treeUriString = treeUri
+            )
+            _backupStatusMessage.value = if (fileName != null) {
+                "Saved $fileName"
+            } else {
+                "Backup failed — re-select folder"
+            }
+        }
+    }
+
+    fun restoreBackupFromUri(uri: Uri) {
+        _backupStatusMessage.value = "Restoring backup..."
+        viewModelScope.launch(Dispatchers.IO) {
+            val json = runCatching {
+                appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull()
+            if (json.isNullOrBlank()) {
+                _backupStatusMessage.value = "Could not read backup file"
+                return@launch
+            }
+            hub.restoreBackup(json) { ok ->
+                _backupStatusMessage.value = if (ok) "Backup restored successfully" else "Invalid backup file"
+            }
+        }
     }
 
     fun observeTrackStats(fingerprint: String): Flow<TrackPlayStatsSummary> =
