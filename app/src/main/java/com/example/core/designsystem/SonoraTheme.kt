@@ -6,11 +6,13 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -21,6 +23,9 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -40,10 +45,10 @@ object SonoraTheme {
 
 private val SonoraBaseShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(34.dp)
 )
 
 internal fun isSystemReduceMotionEnabled(context: Context): Boolean = runCatching {
@@ -60,23 +65,61 @@ internal fun isPowerSaveModeEnabled(context: Context): Boolean = runCatching {
 }.getOrDefault(false)
 
 /**
+ * Layered vibrant ambient gradient derived from the active artwork-driven scheme so
+ * NO screen in Sonora ever renders as a flat white or dull plain box.
+ */
+@Composable
+fun sonoraAmbientGradientBrush(): Brush {
+    val cs = MaterialTheme.colorScheme
+    val isDark = SonoraTheme.tokens.isDark
+    return if (isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                cs.primaryContainer.copy(alpha = 0.42f),
+                cs.surfaceContainerLowest,
+                cs.tertiaryContainer.copy(alpha = 0.34f),
+                cs.secondaryContainer.copy(alpha = 0.28f)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(1100f, 2200f)
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                cs.primaryContainer.copy(alpha = 0.56f),
+                cs.surfaceContainerLow,
+                cs.secondaryContainer.copy(alpha = 0.44f),
+                cs.tertiaryContainer.copy(alpha = 0.38f)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(1100f, 2200f)
+        )
+    }
+}
+
+@Composable
+fun Modifier.sonoraAmbientBackground(): Modifier =
+    this
+        .background(MaterialTheme.colorScheme.surface)
+        .background(sonoraAmbientGradientBrush())
+
+/**
  * Material 3 Expressive theme for Sonora:
- * - Tonal color scheme generated from current album art via MaterialKolor, animated between tracks
- * - Fallback chain: album art seed -> system dynamic color (API 31+) -> calm blue seed (#3B6EA5)
- * - Appearance options: System, Light, Dark only
- * - Single bundled rounded geometric font (Google Sans Flex)
+ * - Vibrant / Expressive color schemes generated via MaterialKolor from current album art
+ * - Animated transitions between tracks
+ * - 10 bundled font collections + Cairo Arabic fallback
+ * - Full glass, shapes, backgrounds, Now Playing designs, and track transitions via [LocalSonoraTokens]
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SonoraTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    particlesEnabled: Boolean = true,
+    themeConfig: ThemeConfig = ThemeConfig(),
     albumArtAccent: Color? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
-    val isDark = when (themeMode) {
+    val isDark = when (themeConfig.themeMode) {
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
@@ -86,36 +129,52 @@ fun SonoraTheme(
     val powerSave = remember(context) { isPowerSaveModeEnabled(context) }
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !powerSave
 
+    val paletteStyle = when (themeConfig.paletteChoice) {
+        VibrantPaletteChoice.VIBRANT -> PaletteStyle.Vibrant
+        VibrantPaletteChoice.EXPRESSIVE -> PaletteStyle.Expressive
+    }
+
     val targetScheme: ColorScheme = when {
         albumArtAccent != null -> rememberDynamicColorScheme(
             seedColor = albumArtAccent,
             isDark = isDark,
-            style = PaletteStyle.TonalSpot
+            style = paletteStyle
         )
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            val base = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            rememberDynamicColorScheme(
+                seedColor = base.primary,
+                isDark = isDark,
+                style = paletteStyle
+            )
         }
         else -> rememberDynamicColorScheme(
             seedColor = SonoraCalmBlueSeed,
             isDark = isDark,
-            style = PaletteStyle.TonalSpot
+            style = paletteStyle
         )
     }
 
-    val colorAnimSpec = if (systemReduceMotion) tween<Color>(0) else tween<Color>(450)
+    val colorAnimSpec = if (systemReduceMotion) tween<Color>(0) else tween<Color>(520)
     val primary by animateColorAsState(targetScheme.primary, colorAnimSpec, label = "primary")
     val onPrimary by animateColorAsState(targetScheme.onPrimary, colorAnimSpec, label = "onPrimary")
     val primaryContainer by animateColorAsState(targetScheme.primaryContainer, colorAnimSpec, label = "primaryContainer")
     val onPrimaryContainer by animateColorAsState(targetScheme.onPrimaryContainer, colorAnimSpec, label = "onPrimaryContainer")
     val secondary by animateColorAsState(targetScheme.secondary, colorAnimSpec, label = "secondary")
+    val onSecondary by animateColorAsState(targetScheme.onSecondary, colorAnimSpec, label = "onSecondary")
     val secondaryContainer by animateColorAsState(targetScheme.secondaryContainer, colorAnimSpec, label = "secondaryContainer")
+    val onSecondaryContainer by animateColorAsState(targetScheme.onSecondaryContainer, colorAnimSpec, label = "onSecondaryContainer")
     val tertiary by animateColorAsState(targetScheme.tertiary, colorAnimSpec, label = "tertiary")
+    val onTertiary by animateColorAsState(targetScheme.onTertiary, colorAnimSpec, label = "onTertiary")
     val tertiaryContainer by animateColorAsState(targetScheme.tertiaryContainer, colorAnimSpec, label = "tertiaryContainer")
+    val onTertiaryContainer by animateColorAsState(targetScheme.onTertiaryContainer, colorAnimSpec, label = "onTertiaryContainer")
     val background by animateColorAsState(targetScheme.background, colorAnimSpec, label = "background")
     val surface by animateColorAsState(targetScheme.surface, colorAnimSpec, label = "surface")
+    val surfaceContainerLowest by animateColorAsState(targetScheme.surfaceContainerLowest, colorAnimSpec, label = "surfaceLowest")
     val surfaceContainerLow by animateColorAsState(targetScheme.surfaceContainerLow, colorAnimSpec, label = "surfaceLow")
     val surfaceContainer by animateColorAsState(targetScheme.surfaceContainer, colorAnimSpec, label = "surfaceContainer")
     val surfaceContainerHigh by animateColorAsState(targetScheme.surfaceContainerHigh, colorAnimSpec, label = "surfaceHigh")
+    val surfaceContainerHighest by animateColorAsState(targetScheme.surfaceContainerHighest, colorAnimSpec, label = "surfaceHighest")
 
     val colorScheme = targetScheme.copy(
         primary = primary,
@@ -123,14 +182,20 @@ fun SonoraTheme(
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
         secondary = secondary,
+        onSecondary = onSecondary,
         secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
         tertiary = tertiary,
+        onTertiary = onTertiary,
         tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
         background = background,
         surface = surface,
+        surfaceContainerLowest = surfaceContainerLowest,
         surfaceContainerLow = surfaceContainerLow,
         surfaceContainer = surfaceContainer,
-        surfaceContainerHigh = surfaceContainerHigh
+        surfaceContainerHigh = surfaceContainerHigh,
+        surfaceContainerHighest = surfaceContainerHighest
     )
 
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -138,13 +203,10 @@ fun SonoraTheme(
     val tokens = SonoraVisualTokens(
         spacing = SonoraSpacing(),
         motion = SonoraMotion(reduceMotion = systemReduceMotion),
-        themeConfig = ThemeConfig(
-            themeMode = themeMode,
-            particlesEnabled = particlesEnabled,
-            reduceMotion = systemReduceMotion
-        ),
+        themeConfig = themeConfig.copy(reduceMotion = systemReduceMotion),
         isDark = isDark,
-        canBlur = canBlur
+        canBlur = canBlur,
+        apiLevel = Build.VERSION.SDK_INT
     )
 
     CompositionLocalProvider(LocalSonoraTokens provides tokens) {
@@ -152,8 +214,20 @@ fun SonoraTheme(
             colorScheme = colorScheme,
             motionScheme = motionScheme,
             shapes = SonoraBaseShapes,
-            typography = sonoraTypography(isRtl = isRtl),
+            typography = sonoraTypography(preset = themeConfig.fontPreset, isRtl = isRtl),
             content = content
         )
     }
 }
+
+@Composable
+fun SonoraTheme(
+    themeMode: ThemeMode,
+    particlesEnabled: Boolean = true,
+    albumArtAccent: Color? = null,
+    content: @Composable () -> Unit
+) = SonoraTheme(
+    themeConfig = ThemeConfig(themeMode = themeMode, particlesEnabled = particlesEnabled),
+    albumArtAccent = albumArtAccent,
+    content = content
+)

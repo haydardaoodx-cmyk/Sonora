@@ -32,6 +32,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.example.MainActivity
 import com.example.R
+import com.example.core.audio.UsbBitPerfectManager
 import com.example.core.audio.dsp.DspConfig
 import com.example.core.audio.dsp.SonoraDspAudioProcessor
 import com.example.core.audio.dsp.SonoraDspRuntime
@@ -214,6 +215,8 @@ class SonoraPlaybackService : MediaLibraryService() {
     private var consecutiveErrorCount: Int = 0
     private var isQueueDirty: Boolean = false
     private var userInitiatedPlayback: Boolean = false
+    private var activeTrackAccumulatedMs: Long = 0L
+    private var activeTrackPlayCounted: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -362,41 +365,34 @@ class SonoraPlaybackService : MediaLibraryService() {
     }
 
     private fun applyBitPerfectMode(enabled: Boolean) {
-        if (!enabled) {
-            SonoraDspRuntime.bitPerfectBypassActive = false
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val applied = runCatching {
-                val audioManager = getSystemService(AudioManager::class.java) ?: return@runCatching false
-                val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                    .firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                            it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                    } ?: return@runCatching false
-                val attrs = PlatformAudioAttributes.Builder()
-                    .setUsage(PlatformAudioAttributes.USAGE_MEDIA)
-                    .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-                val bitPerfectMixer = audioManager.getSupportedMixerAttributes(usbOut)
-                    .firstOrNull { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
-                    ?: return@runCatching false
-                audioManager.setPreferredMixerAttributes(attrs, usbOut, bitPerfectMixer)
-            }.getOrDefault(false)
-            SonoraDspRuntime.bitPerfectBypassActive = applied
-        } else {
-            SonoraDspRuntime.bitPerfectBypassActive = false
-        }
+        val sampleRate = player.currentMediaItem?.mediaMetadata?.extras
+            ?.getInt(SonoraSessionCommands.EXTRA_SAMPLE_RATE, 0)?.takeIf { it > 0 }
+        val status = UsbBitPerfectManager.queryAndApply(
+            context = this,
+            requestEnable = enabled,
+            preferredSampleRateHz = sampleRate
+        )
+        SonoraDspRuntime.bitPerfectBypassActive = status.confirmedActive
+    }
+
+    private fun shouldCountPlay(elapsedMs: Long, trackDurationMs: Long): Boolean {
+        // Count a play only after 50% of the song OR 4 minutes (240,000 ms), whichever comes first.
+        val fourMinMs = 240_000L
+        if (elapsedMs >= fourMinMs) return true
+        return trackDurationMs > 0L && elapsedMs * 2L >= trackDurationMs
     }
 
     private fun commitActiveTrackPlayEvent() {
         val prev = activeTrackItem ?: return
         val started = activeTrackStartedAtMs
-        if (started <= 0L || prev.fingerprint.isBlank()) return
-        val elapsedMs = (System.currentTimeMillis() - started).coerceAtLeast(0L)
-        if (elapsedMs < 15_000L) return
+        val elapsedMs = (activeTrackAccumulatedMs + if (started > 0L) (System.currentTimeMillis() - started).coerceAtLeast(0L) else 0L)
+        if (prev.fingerprint.isBlank() || activeTrackPlayCounted || !shouldCountPlay(elapsedMs, prev.durationMs)) {
+            return
+        }
 
+        activeTrackPlayCounted = true
         activeTrackStartedAtMs = 0L
+        val recordedStart = if (started > 0L) started else System.currentTimeMillis() - elapsedMs
         serviceScope.launch(Dispatchers.IO) {
             val companion = settingsRepository.settingsFlow.first().companion
             if (companion.privateSession) return@launch
@@ -428,7 +424,7 @@ class SonoraPlaybackService : MediaLibraryService() {
                         artist = prev.artist,
                         title = prev.title,
                         album = prev.album,
-                        startedAtSec = started / 1000L,
+                        startedAtSec = recordedStart / 1000L,
                         service = companion.scrobbleService,
                         synced = false
                     )
@@ -477,6 +473,8 @@ class SonoraPlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             commitActiveTrackPlayEvent()
             activeTrackItem = mediaItem?.toQueueItemOrNull(player.currentMediaItemIndex)
+            activeTrackAccumulatedMs = 0L
+            activeTrackPlayCounted = false
             activeTrackStartedAtMs = if (player.isPlaying) System.currentTimeMillis() else 0L
             if (sleepTimerState.waitingForTrackEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 cancelSleepTimerInternal(pausePlayer = true)
@@ -506,6 +504,11 @@ class SonoraPlaybackService : MediaLibraryService() {
                 }
                 if (activeTrackStartedAtMs == 0L) activeTrackStartedAtMs = System.currentTimeMillis()
             } else {
+                if (activeTrackStartedAtMs > 0L) {
+                    activeTrackAccumulatedMs += (System.currentTimeMillis() - activeTrackStartedAtMs).coerceAtLeast(0L)
+                    activeTrackStartedAtMs = 0L
+                    commitActiveTrackPlayEvent()
+                }
                 persistSnapshotNow()
             }
             publishWidgetSnapshot()
@@ -609,9 +612,12 @@ class SonoraPlaybackService : MediaLibraryService() {
             val startIdx = (snapshot?.currentQueueIndex ?: 0).coerceIn(0, mediaItems.lastIndex)
             val startPos = (snapshot?.positionMs ?: 0L).coerceAtLeast(0L)
             val repeatMode = when (SonoraRepeatMode.fromId(snapshot?.repeatMode)) {
-                SonoraRepeatMode.OFF -> Player.REPEAT_MODE_OFF
+                SonoraRepeatMode.OFF,
+                SonoraRepeatMode.STOP_AFTER_TRACK,
+                SonoraRepeatMode.STOP_AFTER_QUEUE -> Player.REPEAT_MODE_OFF
                 SonoraRepeatMode.ALL -> Player.REPEAT_MODE_ALL
-                SonoraRepeatMode.ONE -> Player.REPEAT_MODE_ONE
+                SonoraRepeatMode.ONE,
+                SonoraRepeatMode.REPEAT_N -> Player.REPEAT_MODE_ONE
             }
             val shuffleEnabled = SonoraShuffleMode.fromId(snapshot?.shuffleMode) != SonoraShuffleMode.OFF
 
@@ -631,6 +637,9 @@ class SonoraPlaybackService : MediaLibraryService() {
             while (isActive) {
                 delay(5_000L)
                 if (player.isPlaying) {
+                    if (!activeTrackPlayCounted) {
+                        commitActiveTrackPlayEvent()
+                    }
                     persistSnapshotNow()
                 }
             }

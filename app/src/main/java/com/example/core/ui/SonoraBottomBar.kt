@@ -1,8 +1,11 @@
 package com.example.core.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -51,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,16 +63,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.core.designsystem.SonoraExpressiveShapes
+import com.example.core.designsystem.GlassSurface
 import com.example.core.designsystem.SonoraTheme
+import com.example.core.designsystem.searchButtonShape
 import com.example.core.designsystem.segmentedCardShape
-import com.example.core.designsystem.sonoraHazeSurface
 import com.example.core.library.data.prefs.NavTab
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -85,11 +91,12 @@ fun NavTab.icon(selected: Boolean): ImageVector = when (this) {
 }
 
 /**
- * Phase 5 Floating Bottom Bar:
- * - Haze-blurred floating pill container holding visible library tabs (horizontally scrollable if >4)
- * - Selected tab in tonal pill (icon + label)
- * - Separate scalloped Search button beside it
- * - Long-press bar to open "Edit tabs" sheet with drag handles & show/hide switches
+ * Upgraded Expressive Floating Bottom Bar:
+ * - Zero muddy grey shadows or halos — clipped strictly to shape with a 1dp light edge highlight via [GlassSurface]
+ * - Taller, bolder pill (72dp) with large animated icons & labels and morphing selection pill
+ * - Re-tapping the active tab triggers [onRetapTab] to scroll back to top
+ * - Long-pressing opens the Edit Tabs sheet
+ * - Search button respects the user's selected shape configuration
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -100,33 +107,30 @@ fun SonoraFloatingBottomBar(
     onSelectTab: (NavTab) -> Unit,
     onOpenSearch: () -> Unit,
     onLongPressEditTabs: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetapTab: (NavTab) -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     val motion = SonoraTheme.tokens.motion
+    val shapes = SonoraTheme.tokens.themeConfig.shapes
+    val searchShape = remember(shapes) { shapes.searchButtonShape() }
+    val barShape = RoundedCornerShape(36.dp)
+    val cs = MaterialTheme.colorScheme
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(
-            shape = CircleShape,
-            color = Color.Transparent,
-            shadowElevation = 8.dp,
+        GlassSurface(
+            shape = barShape,
+            tintColor = cs.surfaceContainerHigh,
             modifier = Modifier
                 .weight(1f)
-                .height(64.dp)
-                .clip(CircleShape)
-                .sonoraHazeSurface(
-                    blurRadius = 24.dp,
-                    tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tintAlpha = 0.72f,
-                    fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
+                .height(72.dp)
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -141,53 +145,79 @@ fun SonoraFloatingBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(72.dp)
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 7.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 visibleTabs.forEach { tab ->
                     val selected = !isSearchSelected && selectedTab == tab
                     val pillColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        animationSpec = motion.snappySpring(),
+                        targetValue = if (selected) cs.primary else Color.Transparent,
+                        animationSpec = motion.expressiveSpring(),
                         label = "nav_pill_${tab.id}"
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        targetValue = if (selected) cs.onPrimary else cs.onSurfaceVariant,
                         animationSpec = motion.snappySpring(),
                         label = "nav_fg_${tab.id}"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.12f else 1.0f,
+                        animationSpec = motion.expressiveSpring(),
+                        label = "nav_icon_scale_${tab.id}"
+                    )
+                    val hPad by animateDpAsState(
+                        targetValue = if (selected) 18.dp else 14.dp,
+                        animationSpec = motion.expressiveSpring(),
+                        label = "nav_pad_${tab.id}"
                     )
                     val interaction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
-                            .height(52.dp)
+                            .height(58.dp)
                             .clip(CircleShape)
-                            .background(pillColor)
+                            .background(
+                                brush = if (selected) {
+                                    Brush.horizontalGradient(
+                                        listOf(pillColor, cs.tertiary.copy(alpha = 0.85f))
+                                    )
+                                } else {
+                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                }
+                            )
                             .squishyPress(interaction)
                             .combinedClickable(
                                 interactionSource = interaction,
-                                indication = androidx.compose.material3.ripple(),
-                                onClick = { onSelectTab(tab) },
+                                indication = ripple(),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (selected) onRetapTab(tab) else onSelectTab(tab)
+                                },
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onLongPressEditTabs()
                                 }
                             )
-                            .padding(horizontal = if (selected) 16.dp else 14.dp)
+                            .padding(horizontal = hPad)
                             .testTag("nav_tab_${tab.id}"),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Icon(
                                 imageVector = tab.icon(selected),
                                 contentDescription = tab.label,
                                 tint = contentColor,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier
+                                    .size(25.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
                             )
                             if (selected) {
                                 Text(
@@ -203,35 +233,50 @@ fun SonoraFloatingBottomBar(
             }
         }
 
-        // Separate scalloped Search button
+        // Separate shaped Search button — zero drop shadow, crisp 1dp edge highlight
         val searchInteraction = remember { MutableInteractionSource() }
-        Surface(
-            shape = SonoraExpressiveShapes.Cookie9Shape,
-            color = if (isSearchSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiaryContainer,
-            shadowElevation = 6.dp,
-            onClick = onOpenSearch,
-            interactionSource = searchInteraction,
+        val searchBg by animateColorAsState(
+            targetValue = if (isSearchSelected) cs.primary else cs.tertiaryContainer,
+            animationSpec = motion.snappySpring(),
+            label = "search_bg"
+        )
+        Box(
             modifier = Modifier
-                .size(62.dp)
-                .squishyPress(searchInteraction)
-                .testTag("nav_search_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search library",
-                    tint = if (isSearchSelected) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.size(26.dp)
+                .size(66.dp)
+                .clip(searchShape)
+                .background(searchBg)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.65f), Color.White.copy(alpha = 0.12f))
+                    ),
+                    shape = searchShape
                 )
-            }
+                .squishyPress(searchInteraction)
+                .combinedClickable(
+                    interactionSource = searchInteraction,
+                    indication = ripple(),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenSearch()
+                    }
+                )
+                .testTag("nav_search_button"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = "Search library",
+                tint = if (isSearchSelected) cs.onPrimary else cs.onTertiaryContainer,
+                modifier = Modifier.size(28.dp)
+            )
         }
     }
 }
 
 /**
  * Edit tabs bottom sheet with real drag handles (`sh.calvin.reorderable`) and show/hide switches.
- * Enforces minimum 2 visible tabs and persists immediately on every change.
+ * Enforces minimum 2 visible tabs and persists immediately on drop/toggle.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -251,7 +296,6 @@ fun EditTabsSheet(
         order = order.toMutableList().apply {
             add(to.index, removeAt(from.index))
         }
-        onSave(order, visible)
     }
 
     ModalBottomSheet(
@@ -271,7 +315,7 @@ fun EditTabsSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Drag to reorder. Keep at least 2 tabs visible.",
+                text = "Drag handles to reorder. Keep at least 2 tabs visible.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
@@ -285,12 +329,17 @@ fun EditTabsSheet(
                     val isOn = tab.id in visible
                     val disableToggle = isOn && visible.size <= 2
                     ReorderableItem(reorderState, key = tab.id) { isDragging ->
+                        val scale by animateFloatAsState(if (isDragging) 1.03f else 1f, label = "tab_drag_scale")
                         Surface(
                             shape = segmentedCardShape(idx, order.size, outerCorner = 24.dp, innerCorner = 8.dp),
                             color = if (isDragging) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceContainer,
-                            tonalElevation = if (isDragging) 6.dp else 0.dp,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
                         ) {
                             Row(
                                 modifier = Modifier
@@ -303,6 +352,10 @@ fun EditTabsSheet(
                                     modifier = Modifier.draggableHandle(
                                         onDragStarted = {
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDragStopped = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSave(order, visible)
                                         }
                                     )
                                 ) {

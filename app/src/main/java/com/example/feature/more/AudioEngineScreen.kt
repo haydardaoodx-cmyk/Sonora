@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.audio.AudioMath
 import com.example.core.audio.HardwareAudioCapabilities
+import com.example.core.audio.UsbBitPerfectStatus
 import com.example.core.audio.dsp.DspConfig
 import com.example.core.audio.dsp.SonoraDspRuntime
 import com.example.core.library.data.prefs.AudioPreferences
@@ -90,9 +91,11 @@ fun AudioEngineScreen(
     onSetPlaybackParams: (Float, Float, Boolean) -> Unit,
     onResetAudio: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    usbBitPerfectStatus: UsbBitPerfectStatus? = null
 ) {
     BackHandler { onBack() }
+    val bpActive = usbBitPerfectStatus?.confirmedActive == true || SonoraDspRuntime.bitPerfectBypassActive
 
     DisposableEffect(Unit) {
         SonoraDspRuntime.visualizerActive = true
@@ -177,10 +180,20 @@ fun AudioEngineScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            "Note: Pure Kotlin/Media3 32-bit float DSP runs natively with zero NDK overhead. Native FFmpeg/Oboe decoders (DSD DoP, WMA, APE, MOD, MIDI, convolution IR) are not bundled.",
+                            "Note: Real Media3 32-bit float RBJ biquad DSP runs in-process. When USB Bit-Perfect is confirmed active on Android 14+, EQ, preamp, ReplayGain, crossfade, and software volume are bypassed.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (bpActive) {
+                            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.small) {
+                                Text(
+                                    usbBitPerfectStatus?.explanation ?: "Confirmed USB bit-perfect active — DSP controls are locked and bypassed.",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -254,11 +267,12 @@ fun AudioEngineScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("Master DSP & Preamp", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Switch(checked = !dspConfig.globalBypass, onCheckedChange = { on -> onUpdateDsp { it.copy(globalBypass = !on) } })
+                            Switch(checked = !dspConfig.globalBypass && !bpActive, enabled = !bpActive, onCheckedChange = { on -> onUpdateDsp { it.copy(globalBypass = !on) } })
                         }
-                        Text("Preamp: ${"%+.1f".format(dspConfig.preampDb)} dB", style = MaterialTheme.typography.labelSmall)
+                        Text("Preamp: ${"%+.1f".format(dspConfig.preampDb)} dB" + if (bpActive) " (bypassed)" else "", style = MaterialTheme.typography.labelSmall)
                         Slider(
                             value = dspConfig.preampDb,
+                            enabled = !bpActive,
                             onValueChange = { v -> onUpdateDsp { it.copy(preampDb = v) } },
                             valueRange = -12f..12f
                         )
@@ -272,7 +286,7 @@ fun AudioEngineScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("Graphic EQ", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Switch(checked = dspConfig.eqEnabled, onCheckedChange = { on -> onUpdateDsp { it.copy(eqEnabled = on) } })
+                            Switch(checked = dspConfig.eqEnabled && !bpActive, enabled = !bpActive, onCheckedChange = { on -> onUpdateDsp { it.copy(eqEnabled = on) } })
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(10, 15, 31).forEach { count ->
@@ -423,11 +437,13 @@ fun AudioEngineScreen(
                             Column(Modifier.weight(1f)) {
                                 Text("USB DAC Bit-Perfect (Android 14+)", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    if (capabilities?.supportsAndroid14MixerApi == true && capabilities.outputDevices.any { it.supportsUsbBitPerfectApi })
-                                        "Mixer supported. Enabling honestly bypasses DSP when a USB DAC is attached."
-                                    else "Not supported on this device/output (API 34+ USB DAC required).",
+                                    usbBitPerfectStatus?.explanation ?: when {
+                                        capabilities?.supportsAndroid14MixerApi == true && capabilities.outputDevices.any { it.supportsUsbBitPerfectApi } ->
+                                            "USB DAC supports bit-perfect mixer API. Enable to verify and bypass DSP."
+                                        else -> "Not confirmed active (Android 14+ API 34 and compatible USB DAC required)."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (bpActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(checked = audioPreferences.usbBitPerfectEnabled, onCheckedChange = onSetUsbBitPerfect)

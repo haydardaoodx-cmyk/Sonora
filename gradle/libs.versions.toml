@@ -52,6 +52,9 @@ materialKolor = "6.1.0"
 reorderable = "3.1.0"
 coreSplashscreen = "1.2.0"
 graphicsShapes = "1.1.0"
+backdrop = "2.0.2"
+cloudy = "0.7.1"
+taglib = "1.0.6"
 
 
 [libraries]
@@ -121,6 +124,9 @@ material-kolor-material3 = { group = "com.materialkolor", name = "material-kolor
 reorderable = { group = "sh.calvin.reorderable", name = "reorderable", version.ref = "reorderable" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-graphics-shapes = { group = "androidx.graphics", name = "graphics-shapes", version.ref = "graphicsShapes" }
+kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
+skydoves-cloudy = { group = "com.github.skydoves", name = "cloudy", version.ref = "cloudy" }
+kyant-taglib = { group = "io.github.kyant0", name = "taglib", version.ref = "taglib" }
 
 
 [plugins]

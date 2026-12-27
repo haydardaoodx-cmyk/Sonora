@@ -49,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -60,9 +61,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.audio.playback.SonoraSessionCommands
 import com.example.core.crash.SonoraCrashHandler
+import com.example.core.designsystem.LocalSonoraBackdrop
 import com.example.core.designsystem.LocalSonoraHazeState
+import com.example.core.designsystem.LocalSonoraSky
 import com.example.core.designsystem.SonoraTheme
+import com.example.core.designsystem.sonoraAmbientBackground
 import com.example.core.library.data.db.TrackEntity
+import com.example.core.library.data.db.TrackPlayStatsSummary
 import com.example.core.library.data.prefs.NavTab
 import com.example.core.library.sorting.SortListKeys
 import com.example.core.ui.EditTabsSheet
@@ -70,6 +75,9 @@ import com.example.core.ui.SonoraFloatingBottomBar
 import com.example.core.ui.icon
 import com.example.feature.companion.LyricsScreen
 import com.example.feature.home.HomeScreen
+import com.example.feature.library.EntityDetailScreen
+import com.example.feature.library.EntityKind
+import com.example.feature.library.EntityPageTarget
 import com.example.feature.library.LibraryScreen
 import com.example.feature.more.AboutScreen
 import com.example.feature.more.AudioEngineScreen
@@ -83,7 +91,12 @@ import com.example.feature.splash.SplashOverlay
 import com.example.feature.tags.SmartPlaylistBuilderScreen
 import com.example.feature.tags.TagEditorAndHealthScreen
 import com.example.ui.SonoraViewModel
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.skydoves.cloudy.rememberSky
+import com.skydoves.cloudy.sky
 import dagger.hilt.android.AndroidEntryPoint
+import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -125,13 +138,12 @@ class MainActivity : ComponentActivity() {
             }
 
             SonoraTheme(
-                themeMode = settings.themeMode,
-                particlesEnabled = settings.particlesEnabled,
+                themeConfig = settings.themeConfig,
                 albumArtAccent = albumArtAccent
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+                    modifier = Modifier.fillMaxSize().sonoraAmbientBackground(),
+                    color = Color.Transparent
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (!settings.onboardingCompleted) {
@@ -264,12 +276,19 @@ fun SonoraAppShell(
     val eqPresets by viewModel.hub.eqPresets.collectAsStateWithLifecycle()
     val dspConfig by viewModel.hub.dspConfig.collectAsStateWithLifecycle()
 
+    val allTags by viewModel.tags.collectAsStateWithLifecycle()
+    val allMoods by viewModel.moods.collectAsStateWithLifecycle()
+    val trackTags by viewModel.hub.trackTags.collectAsStateWithLifecycle()
+    val trackMoods by viewModel.hub.trackMoods.collectAsStateWithLifecycle()
+    val personalStates by viewModel.hub.personalStates.collectAsStateWithLifecycle()
+
     val visibleTabs = remember(settings.tabOrder, settings.visibleTabs) {
         settings.visibleOrderedTabs()
     }
     var activeTab by rememberSaveable { mutableStateOf(NavTab.HOME) }
     var isSearchOpen by rememberSaveable { mutableStateOf(false) }
     var subScreen by rememberSaveable { mutableStateOf(AppSubScreen.NONE) }
+    var entityTarget by remember { mutableStateOf<EntityPageTarget?>(null) }
     var showEditTabsSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var tagEditorSeedTracks by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
@@ -277,12 +296,41 @@ fun SonoraAppShell(
     val currentItem = playback.currentItem
     val currentTrackId = currentItem?.trackId
     val currentFingerprint = currentItem?.fingerprint.orEmpty()
+    val currentTrackEntity = remember(allTracks, currentTrackId, currentFingerprint) {
+        allTracks.firstOrNull { it.id == currentTrackId }
+            ?: allTracks.firstOrNull { currentFingerprint.isNotBlank() && it.fingerprint == currentFingerprint }
+    }
     val currentLyrics by remember(currentFingerprint) {
         if (currentFingerprint.isBlank()) flowOf(null)
         else viewModel.hub.observeLyrics(currentFingerprint)
     }.collectAsStateWithLifecycle(initialValue = null)
+    val trackStats by remember(currentFingerprint) {
+        viewModel.observeTrackStats(currentFingerprint)
+    }.collectAsStateWithLifecycle(initialValue = TrackPlayStatsSummary())
+    val trackPlayEvents by remember(currentFingerprint) {
+        viewModel.observeTrackPlayEvents(currentFingerprint)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val trackBookmarks by remember(currentFingerprint) {
+        viewModel.observeBookmarks(currentFingerprint)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val trackNotes by remember(currentFingerprint) {
+        viewModel.observeNotesForTrack(currentFingerprint)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val assignedTagIds = remember(trackTags, currentFingerprint) {
+        trackTags.filter { it.fingerprint == currentFingerprint }.mapTo(HashSet()) { it.tagId }
+    }
+    val assignedMoodIds = remember(trackMoods, currentFingerprint) {
+        trackMoods.filter { it.fingerprint == currentFingerprint }.mapTo(HashSet()) { it.moodId }
+    }
+    val currentRatingStars = remember(personalStates, currentFingerprint) {
+        val half = personalStates.firstOrNull { it.fingerprint == currentFingerprint }?.ratingHalfStars ?: 0
+        half / 2f
+    }
 
     val hazeState = rememberHazeState()
+    val layerBackdrop = rememberLayerBackdrop()
+    val sky = rememberSky()
+    val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -365,7 +413,9 @@ fun SonoraAppShell(
             onOpenAudioEngine = { subScreen = AppSubScreen.AUDIO_ENGINE },
             onOpenEditTabs = { showEditTabsSheet = true },
             onOpenAbout = { subScreen = AppSubScreen.ABOUT },
-            onBack = { subScreen = AppSubScreen.NONE }
+            onBack = { subScreen = AppSubScreen.NONE },
+            onUpdateThemeConfig = viewModel::updateThemeConfig,
+            onUpdateMultiValueConfig = viewModel::updateMultiValueConfig
         )
 
         AppSubScreen.SCANNER -> ScannerScreen(
@@ -403,7 +453,8 @@ fun SonoraAppShell(
             onSetUsbBitPerfect = viewModel::setUsbBitPerfect,
             onSetPlaybackParams = viewModel::setPlaybackParams,
             onResetAudio = viewModel::resetAudioPreferences,
-            onBack = { subScreen = AppSubScreen.SETTINGS }
+            onBack = { subScreen = AppSubScreen.SETTINGS },
+            usbBitPerfectStatus = playback.usbBitPerfectStatus
         )
 
         AppSubScreen.TAG_EDITOR -> TagEditorAndHealthScreen(
@@ -452,7 +503,11 @@ fun SonoraAppShell(
         AppSubScreen.ABOUT -> AboutScreen(onBack = { subScreen = AppSubScreen.SETTINGS })
 
         AppSubScreen.NONE -> {
-            CompositionLocalProvider(LocalSonoraHazeState provides hazeState) {
+            CompositionLocalProvider(
+                LocalSonoraHazeState provides hazeState,
+                LocalSonoraBackdrop provides layerBackdrop,
+                LocalSonoraSky provides sky
+            ) {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val useRail = maxWidth >= 600.dp
                     val bottomBarInset = if (useRail) 12.dp else 92.dp
@@ -463,7 +518,23 @@ fun SonoraAppShell(
                     }
 
                     val mainContent: @Composable (Modifier) -> Unit = { mod ->
-                        if (isSearchOpen) {
+                        val backdropMod = mod
+                            .layerBackdrop(layerBackdrop)
+                            .sky(sky)
+                            .hazeSource(hazeState)
+                        val activeEntity = entityTarget
+                        if (activeEntity != null) {
+                            EntityDetailScreen(
+                                target = activeEntity,
+                                allTracks = allTracks,
+                                multiValueConfig = settings.multiValueConfig,
+                                onPlayTracks = viewModel::playFromList,
+                                onOpenAlbum = { album -> entityTarget = EntityPageTarget(EntityKind.ALBUM, album) },
+                                onOpenArtist = { artist -> entityTarget = EntityPageTarget(EntityKind.ARTIST, artist) },
+                                onBack = { entityTarget = null },
+                                modifier = backdropMod
+                            )
+                        } else if (isSearchOpen) {
                             SearchScreen(
                                 searchState = searchState,
                                 recentSearches = recentSearches,
@@ -478,7 +549,7 @@ fun SonoraAppShell(
                                 onSetSort = { opt -> viewModel.setSortForList(SortListKeys.SEARCH, opt) },
                                 onSaveSearch = { q -> viewModel.hub.recordSearch(q) },
                                 onDeleteSearch = viewModel.hub::deleteSearch,
-                                modifier = mod
+                                modifier = backdropMod
                             )
                         } else if (activeTab == NavTab.HOME) {
                             HomeScreen(
@@ -496,10 +567,11 @@ fun SonoraAppShell(
                                 onOpenSettings = { subScreen = AppSubScreen.SETTINGS },
                                 onOpenFolders = { subScreen = AppSubScreen.SCANNER },
                                 onNavigateTab = { tab ->
+                                    entityTarget = null
                                     isSearchOpen = false
                                     activeTab = tab
                                 },
-                                modifier = mod
+                                modifier = backdropMod
                             )
                         } else {
                             LibraryScreen(
@@ -527,7 +599,7 @@ fun SonoraAppShell(
                                     subScreen = AppSubScreen.TAG_EDITOR
                                 },
                                 onOpenFolders = { subScreen = AppSubScreen.SCANNER },
-                                modifier = mod
+                                modifier = backdropMod
                             )
                         }
                     }
@@ -569,10 +641,14 @@ fun SonoraAppShell(
                                     selectedTab = activeTab,
                                     isSearchSelected = isSearchOpen,
                                     onSelectTab = { tab ->
+                                        entityTarget = null
                                         isSearchOpen = false
                                         activeTab = tab
                                     },
-                                    onOpenSearch = { isSearchOpen = true },
+                                    onOpenSearch = {
+                                        entityTarget = null
+                                        isSearchOpen = true
+                                    },
                                     onLongPressEditTabs = { showEditTabsSheet = true },
                                     modifier = Modifier.align(Alignment.BottomCenter)
                                 )
@@ -617,7 +693,51 @@ fun SonoraAppShell(
                                 },
                                 onOpenSleepTimer = { showSleepTimerSheet = true },
                                 onOpenAudioEngine = { subScreen = AppSubScreen.AUDIO_ENGINE },
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                onSetRepeatMode = viewModel::setRepeatMode,
+                                onSetRepeatNCount = viewModel::setRepeatNCount,
+                                onSetLoopA = viewModel::setLoopPointA,
+                                onSetLoopB = viewModel::setLoopPointB,
+                                onClearLoop = viewModel::clearAbLoop,
+                                trackStats = trackStats,
+                                trackPlayEvents = trackPlayEvents,
+                                trackRating = currentRatingStars,
+                                trackBookmarks = trackBookmarks,
+                                allTags = allTags,
+                                assignedTagIds = assignedTagIds,
+                                allMoods = allMoods,
+                                assignedMoodIds = assignedMoodIds,
+                                trackNotes = trackNotes,
+                                trackGenre = currentTrackEntity?.genre.orEmpty(),
+                                trackComposer = currentTrackEntity?.composer.orEmpty(),
+                                lyricSnippet = currentLyrics?.lrcContent?.lineSequence()
+                                    ?.map { it.replace(Regex("\\[[^\\]]*]"), "").trim() }
+                                    ?.firstOrNull { it.isNotBlank() },
+                                onSetRating = { stars -> viewModel.setTrackRating(currentFingerprint, stars) },
+                                onAddBookmark = { pos, note -> viewModel.addBookmark(currentFingerprint, pos, note) },
+                                onDeleteBookmark = viewModel::deleteBookmark,
+                                onToggleTag = { tagId ->
+                                    viewModel.toggleTrackTag(currentFingerprint, tagId, tagId in assignedTagIds)
+                                },
+                                onCreateTag = { name -> viewModel.createTagAndAttach(currentFingerprint, name) },
+                                onToggleMood = { moodId ->
+                                    viewModel.toggleTrackMood(currentFingerprint, moodId, moodId in assignedMoodIds)
+                                },
+                                onAddNote = { body, ts -> viewModel.addTrackNote(currentFingerprint, body, ts) },
+                                onDeleteNote = viewModel::deleteNote,
+                                onOpenBackup = {
+                                    scope.launch {
+                                        val json = viewModel.hub.buildBackupJson(settings.themeConfig)
+                                        clipboard.setText(AnnotatedString(json))
+                                        snackbarHostState.showSnackbar("Backup JSON copied to clipboard")
+                                    }
+                                },
+                                onOpenArtist = { artist -> entityTarget = EntityPageTarget(EntityKind.ARTIST, artist) },
+                                onOpenAlbum = { album -> entityTarget = EntityPageTarget(EntityKind.ALBUM, album) },
+                                onOpenYear = { year -> entityTarget = EntityPageTarget(EntityKind.YEAR, year.toString()) },
+                                onOpenGenre = { genre -> entityTarget = EntityPageTarget(EntityKind.GENRE, genre) },
+                                onOpenComposer = { composer -> entityTarget = EntityPageTarget(EntityKind.COMPOSER, composer) },
+                                onOpenMood = { mood -> entityTarget = EntityPageTarget(EntityKind.MOOD, mood) }
                             )
                         }
                     }

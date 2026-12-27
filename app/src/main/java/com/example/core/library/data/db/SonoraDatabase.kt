@@ -34,7 +34,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AlarmEntity::class,
         ScrobbleQueueEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class SonoraDatabase : RoomDatabase() {
@@ -64,7 +64,11 @@ abstract class SonoraDatabase : RoomDatabase() {
                 SonoraDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(SonoraMigrations.MIGRATION_1_2, SonoraPhaseMigrations.MIGRATION_2_3)
+                .addMigrations(
+                    SonoraMigrations.MIGRATION_1_2,
+                    SonoraPhaseMigrations.MIGRATION_2_3,
+                    SonoraPhaseMigrations.MIGRATION_3_4
+                )
                 .fallbackToDestructiveMigrationOnDowngrade(false)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

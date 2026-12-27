@@ -51,8 +51,11 @@ class SonoraDspAudioProcessor : BaseAudioProcessor() {
             floatWork[i] = inOrder.short / 32768f
         }
 
-        val cfg = SonoraDspRuntime.config.value
-        core.processStereoInPlace(floatWork, frameCount, cfg)
+        val bypass = SonoraDspRuntime.bitPerfectBypassActive
+        if (!bypass) {
+            val cfg = SonoraDspRuntime.config.value
+            core.processStereoInPlace(floatWork, frameCount, cfg)
+        }
 
         // Feed live FFT & waveform only when a visualizer is actively visible (zero battery drain off-screen)
         if (SonoraDspRuntime.visualizerActive && frameCount > 0) {

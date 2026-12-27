@@ -308,6 +308,21 @@ interface PhaseDao {
     @Query("SELECT * FROM play_events ORDER BY playedAtMs DESC")
     suspend fun getPlayEventsSnapshot(): List<PlayEventEntity>
 
+    @Query("SELECT * FROM play_events WHERE fingerprint = :fingerprint ORDER BY playedAtMs DESC")
+    fun observePlayEventsForTrack(fingerprint: String): Flow<List<PlayEventEntity>>
+
+    @Query(
+        """
+        SELECT COUNT(*) AS playCount,
+               MIN(playedAtMs) AS firstPlayedAtMs,
+               MAX(playedAtMs) AS lastPlayedAtMs,
+               COALESCE(SUM(durationPlayedMs), 0) AS totalListenMs
+        FROM play_events
+        WHERE fingerprint = :fingerprint
+        """
+    )
+    fun observeTrackPlayStats(fingerprint: String): Flow<TrackPlayStatsSummary>
+
     @Insert
     suspend fun insertPlayEvent(event: PlayEventEntity)
 
@@ -348,6 +363,13 @@ interface PhaseDao {
     suspend fun clearScrobbleQueue()
 }
 
+data class TrackPlayStatsSummary(
+    val playCount: Int = 0,
+    val firstPlayedAtMs: Long? = null,
+    val lastPlayedAtMs: Long? = null,
+    val totalListenMs: Long = 0L
+)
+
 object SonoraPhaseMigrations {
     val MIGRATION_2_3 = object : Migration(2, 3) {
         override fun migrate(db: SupportSQLiteDatabase) {
@@ -367,6 +389,14 @@ object SonoraPhaseMigrations {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_bookmarks_fingerprint` ON `bookmarks` (`fingerprint`)")
             db.execSQL("CREATE TABLE IF NOT EXISTS `alarms` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `label` TEXT NOT NULL, `hour` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `playlistId` INTEGER, `enabled` INTEGER NOT NULL, `gradualFadeSec` INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE IF NOT EXISTS `scrobble_queue` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `fingerprint` TEXT NOT NULL, `artist` TEXT NOT NULL, `title` TEXT NOT NULL, `album` TEXT NOT NULL, `startedAtSec` INTEGER NOT NULL, `service` TEXT NOT NULL, `synced` INTEGER NOT NULL)")
+        }
+    }
+
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Non-destructive upgrade ensuring composite lookup index exists on play_events.
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_play_events_fingerprint` ON `play_events` (`fingerprint`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_play_events_playedAtMs` ON `play_events` (`playedAtMs`)")
         }
     }
 }

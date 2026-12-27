@@ -41,8 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,9 +49,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.example.core.designsystem.GlassSurface
 import com.example.core.designsystem.SonoraTheme
 import com.example.core.designsystem.segmentedCardShape
-import com.example.core.designsystem.sonoraHazeSurface
 import com.example.core.library.sorting.ListSortOption
 import com.example.core.library.sorting.SortField
 import com.example.core.library.sorting.SortListKeys
@@ -71,10 +69,8 @@ private fun SortField.icon(): ImageVector = when (this) {
 }
 
 /**
- * Universal Sort Pill button + Haze-blurred spring container-transform panel:
- * - Pill displays active sort field + rotating arrow
- * - Top card toggles Ascending / Descending with animated arrow rotation
- * - Below: segmented radio rows limited to relevant fields for [listKey]
+ * Universal Sort Pill button + Glass panel with ZERO muddy grey shadows/halos,
+ * exact shape clipping, and crisp 1dp light edge highlight.
  */
 @Composable
 fun SonoraSortPill(
@@ -140,25 +136,15 @@ fun SonoraSortPill(
                         transformOrigin = TransformOrigin(0.92f, 0f)
                     )
                 ) {
-                    Surface(
+                    GlassSurface(
                         shape = RoundedCornerShape(28.dp),
-                        color = Color.Transparent,
-                        shadowElevation = 10.dp,
-                        modifier = Modifier
-                            .width(268.dp)
-                            .clip(RoundedCornerShape(28.dp))
-                            .sonoraHazeSurface(
-                                blurRadius = 24.dp,
-                                tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                tintAlpha = 0.76f,
-                                fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                            )
+                        tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.width(268.dp)
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            // Top Ascending / Descending toggle card
                             val dirArrowRot by animateFloatAsState(
                                 targetValue = if (currentOption.ascending) 0f else 180f,
                                 animationSpec = motion.expressiveSpring(),
@@ -217,7 +203,7 @@ fun SonoraSortPill(
                                 Surface(
                                     shape = segmentedCardShape(idx, availableFields.size, outerCorner = 20.dp, innerCorner = 8.dp),
                                     color = if (selected) MaterialTheme.colorScheme.secondaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                                    else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {

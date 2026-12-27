@@ -15,6 +15,7 @@ import com.example.core.designsystem.ThemeConfig
 import com.example.core.designsystem.ThemeMode
 import com.example.core.library.sorting.ListSortOption
 import com.example.core.library.sorting.SortListKeys
+import com.example.core.library.tags.MultiValueConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -142,6 +143,8 @@ data class SonoraSettings(
     val visibleTabs: Set<String> = NavTab.DEFAULT_VISIBLE,
     val sortByList: Map<String, ListSortOption> = emptyMap(),
     val themeConfig: ThemeConfig = ThemeConfig(),
+    val multiValueConfig: MultiValueConfig = MultiValueConfig(),
+    val perOutputDspProfilesJson: String = "",
     val scanSettings: ScanSettings = ScanSettings(),
     val audioPreferences: AudioPreferences = AudioPreferences(),
     val companion: CompanionPreferences = CompanionPreferences(),
@@ -162,6 +165,9 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_CONFIG_JSON = stringPreferencesKey("theme_config_json")
+        val MULTI_VALUE_JSON = stringPreferencesKey("multi_value_config_json")
+        val PER_OUTPUT_DSP_JSON = stringPreferencesKey("per_output_dsp_profiles_json")
         val PARTICLES_ENABLED = booleanPreferencesKey("particles_enabled")
 
         // Phase 5 Navigation tabs
@@ -218,6 +224,14 @@ class SettingsRepository(private val context: Context) {
         val visibleTabs = NavTab.normalizeVisible(prefs[Keys.NAV_VISIBLE_TABS] ?: NavTab.DEFAULT_VISIBLE)
         val sortByList = decodeSortMap(prefs[Keys.SORT_BY_LIST])
 
+        val rawThemeJson = prefs[Keys.THEME_CONFIG_JSON]
+        val themeConfig = if (!rawThemeJson.isNullOrBlank()) {
+            ThemeConfig.fromJson(rawThemeJson).copy(themeMode = themeMode, particlesEnabled = particles)
+        } else {
+            ThemeConfig(themeMode = themeMode, particlesEnabled = particles)
+        }
+        val multiValue = MultiValueConfig.fromJson(prefs[Keys.MULTI_VALUE_JSON])
+
         SonoraSettings(
             onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false,
             advancedMode = false,
@@ -226,10 +240,9 @@ class SettingsRepository(private val context: Context) {
             tabOrder = tabOrder,
             visibleTabs = visibleTabs,
             sortByList = sortByList,
-            themeConfig = ThemeConfig(
-                themeMode = themeMode,
-                particlesEnabled = particles
-            ),
+            themeConfig = themeConfig,
+            multiValueConfig = multiValue,
+            perOutputDspProfilesJson = prefs[Keys.PER_OUTPUT_DSP_JSON] ?: "",
             scanSettings = readScanSettings(prefs),
             audioPreferences = readAudioPreferences(prefs),
             companion = readCompanionPreferences(prefs),
@@ -360,13 +373,35 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun updateThemeConfig(transform: (ThemeConfig) -> ThemeConfig) {
         context.sonoraDataStore.edit { prefs ->
-            val current = ThemeConfig(
-                themeMode = ThemeMode.fromId(prefs[Keys.THEME_MODE]),
-                particlesEnabled = prefs[Keys.PARTICLES_ENABLED] ?: true
-            )
+            val raw = prefs[Keys.THEME_CONFIG_JSON]
+            val current = if (!raw.isNullOrBlank()) {
+                ThemeConfig.fromJson(raw).copy(
+                    themeMode = ThemeMode.fromId(prefs[Keys.THEME_MODE]),
+                    particlesEnabled = prefs[Keys.PARTICLES_ENABLED] ?: true
+                )
+            } else {
+                ThemeConfig(
+                    themeMode = ThemeMode.fromId(prefs[Keys.THEME_MODE]),
+                    particlesEnabled = prefs[Keys.PARTICLES_ENABLED] ?: true
+                )
+            }
             val updated = transform(current)
             prefs[Keys.THEME_MODE] = updated.themeMode.id
             prefs[Keys.PARTICLES_ENABLED] = updated.particlesEnabled
+            prefs[Keys.THEME_CONFIG_JSON] = updated.toJson()
+        }
+    }
+
+    suspend fun updateMultiValueConfig(transform: (MultiValueConfig) -> MultiValueConfig) {
+        context.sonoraDataStore.edit { prefs ->
+            val current = MultiValueConfig.fromJson(prefs[Keys.MULTI_VALUE_JSON])
+            prefs[Keys.MULTI_VALUE_JSON] = transform(current).toJson()
+        }
+    }
+
+    suspend fun setPerOutputDspProfilesJson(json: String) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.PER_OUTPUT_DSP_JSON] = json
         }
     }
 

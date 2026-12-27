@@ -9,6 +9,7 @@ import com.example.core.audio.HardwareAudioCapabilities
 import com.example.core.audio.dsp.DspConfig
 import com.example.core.audio.playback.PlaybackUiState
 import com.example.core.audio.playback.SonoraPlayerController
+import com.example.core.audio.playback.SonoraRepeatMode
 import com.example.core.designsystem.ThemeConfig
 import com.example.core.designsystem.ThemeMode
 import com.example.core.library.data.LibraryRepository
@@ -23,8 +24,13 @@ import com.example.core.library.data.db.PlaylistSummary
 import com.example.core.library.data.db.ScanReportEntity
 import com.example.core.library.data.db.ScanReportItemEntity
 import com.example.core.library.data.db.SonoraDatabase
+import com.example.core.library.data.db.BookmarkEntity
+import com.example.core.library.data.db.NoteEntity
+import com.example.core.library.data.db.PlayEventEntity
 import com.example.core.library.data.db.TagEntity
 import com.example.core.library.data.db.TrackEntity
+import com.example.core.library.data.db.TrackPlayStatsSummary
+import com.example.core.library.tags.MultiValueConfig
 import com.example.core.library.data.prefs.AudioPreferences
 import com.example.core.library.data.prefs.CompanionPreferences
 import com.example.core.library.data.prefs.FolderFilterMode
@@ -42,6 +48,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -234,6 +241,26 @@ class SonoraViewModel @Inject constructor(
         playerController.cycleRepeat()
     }
 
+    fun setRepeatMode(mode: SonoraRepeatMode) {
+        playerController.setRepeatMode(mode)
+    }
+
+    fun setRepeatNCount(count: Int) {
+        playerController.setRepeatNCount(count)
+    }
+
+    fun setLoopPointA() {
+        playerController.setLoopPointA()
+    }
+
+    fun setLoopPointB() {
+        playerController.setLoopPointB()
+    }
+
+    fun clearAbLoop() {
+        playerController.clearAbLoop()
+    }
+
     fun toggleCurrentFavorite() {
         playerController.toggleCurrentFavorite()
     }
@@ -406,6 +433,71 @@ class SonoraViewModel @Inject constructor(
 
     fun updateThemeConfig(transform: (ThemeConfig) -> ThemeConfig) {
         viewModelScope.launch { settingsRepo.updateThemeConfig(transform) }
+    }
+
+    fun updateMultiValueConfig(config: MultiValueConfig) {
+        viewModelScope.launch { settingsRepo.updateMultiValueConfig { config } }
+    }
+
+    fun observeTrackStats(fingerprint: String): Flow<TrackPlayStatsSummary> =
+        if (fingerprint.isBlank()) flowOf(TrackPlayStatsSummary())
+        else database.phaseDao().observeTrackPlayStats(fingerprint)
+
+    fun observeTrackPlayEvents(fingerprint: String): Flow<List<PlayEventEntity>> =
+        if (fingerprint.isBlank()) flowOf(emptyList())
+        else database.phaseDao().observePlayEventsForTrack(fingerprint)
+
+    fun observeBookmarks(fingerprint: String): Flow<List<BookmarkEntity>> =
+        if (fingerprint.isBlank()) flowOf(emptyList())
+        else hub.observeBookmarks(fingerprint)
+
+    fun observeNotesForTrack(fingerprint: String): Flow<List<NoteEntity>> =
+        if (fingerprint.isBlank()) flowOf(emptyList())
+        else hub.observeNotesFor("track", fingerprint)
+
+    fun addBookmark(fingerprint: String, positionMs: Long, note: String) {
+        if (fingerprint.isBlank()) return
+        hub.addBookmark(fingerprint, positionMs, note)
+    }
+
+    fun deleteBookmark(id: Long) {
+        hub.deleteBookmark(id)
+    }
+
+    fun setTrackRating(fingerprint: String, ratingStars: Float) {
+        if (fingerprint.isBlank()) return
+        hub.setRatingHalfStars(fingerprint, (ratingStars * 2f).toInt().coerceIn(0, 10))
+    }
+
+    fun toggleTrackTag(fingerprint: String, tagId: Long, currentlyAttached: Boolean) {
+        if (fingerprint.isBlank()) return
+        hub.toggleTrackTag(fingerprint, tagId, currentlyAttached)
+    }
+
+    fun createTagAndAttach(fingerprint: String, name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = database.tagAndMoodDao().insertTag(TagEntity(name = clean))
+            if (fingerprint.isNotBlank() && id > 0L) {
+                database.phaseDao().insertTrackTag(com.example.core.library.data.db.TrackTagCrossRef(fingerprint, id))
+            }
+        }
+    }
+
+    fun toggleTrackMood(fingerprint: String, moodId: Long, currentlyAttached: Boolean) {
+        if (fingerprint.isBlank()) return
+        if (currentlyAttached) hub.removeTrackMood(fingerprint, moodId)
+        else hub.setTrackMood(fingerprint, moodId, 75)
+    }
+
+    fun addTrackNote(fingerprint: String, body: String, timestampMs: Long?) {
+        if (fingerprint.isBlank() || body.isBlank()) return
+        hub.addNote("track", fingerprint, body, timestampMs)
+    }
+
+    fun deleteNote(id: Long) {
+        hub.deleteNote(id)
     }
 
     fun updateCompanion(transform: (CompanionPreferences) -> CompanionPreferences) {

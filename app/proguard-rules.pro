@@ -46,9 +46,15 @@
 -keep class coil3.** { *; }
 -dontwarn coil3.**
 
-# Haze & MaterialKolor & Reorderable
+# Haze, Backdrop, Cloudy, TagLib, MaterialKolor & Reorderable
 -keep class dev.chrisbanes.haze.** { *; }
 -dontwarn dev.chrisbanes.haze.**
+-keep class com.kyant.backdrop.** { *; }
+-dontwarn com.kyant.backdrop.**
+-keep class com.skydoves.cloudy.** { *; }
+-dontwarn com.skydoves.cloudy.**
+-keep class com.kyant.taglib.** { *; }
+-dontwarn com.kyant.taglib.**
 -keep class com.materialkolor.** { *; }
 -dontwarn com.materialkolor.**
 -keep class sh.calvin.reorderable.** { *; }

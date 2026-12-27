@@ -1,0 +1,13 @@
+# Baseline Profile rules for Sonora cold startup and 60fps scrolling/animation paths
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/SonoraApplication;->onCreate()V
+HSPLcom/example/core/designsystem/SonoraThemeKt;->SonoraTheme(**)**
+HSPLcom/example/core/designsystem/SonoraGlassKt;->sonoraGlass(**)**
+HSPLcom/example/core/ui/SonoraBottomBarKt;->SonoraFloatingBottomBar(**)**
+HSPLcom/example/core/ui/AlbumArtLoaderKt;->SonoraArtwork(**)**
+HSPLcom/example/feature/home/HomeScreenKt;->HomeScreen(**)**
+HSPLcom/example/feature/library/LibraryScreenKt;->LibraryScreen(**)**
+HSPLcom/example/feature/player/SonoraPlayerOverlayKt;->SonoraPlayerOverlay(**)**
+HSPLcom/example/feature/player/NowPlayingDesignsKt;->NowPlayingDesignStage(**)**
+HSPLcom/example/core/audio/dsp/SonoraDspAudioProcessor;->queueInput(Ljava/nio/ByteBuffer;)V
+HSPLcom/example/core/audio/playback/SonoraPlaybackService;->onCreate()V

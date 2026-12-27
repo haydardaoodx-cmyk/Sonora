@@ -9,6 +9,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.example.core.audio.UsbBitPerfectManager
+import com.example.core.audio.UsbBitPerfectStatus
 import com.example.core.library.data.db.SonoraDatabase
 import com.example.core.library.data.db.TrackEntity
 import com.example.core.library.data.db.TrackPersonalStateEntity
@@ -38,13 +40,20 @@ data class PlaybackUiState(
     val durationMs: Long = 0L,
     val shuffleMode: SonoraShuffleMode = SonoraShuffleMode.OFF,
     val repeatMode: SonoraRepeatMode = SonoraRepeatMode.OFF,
+    val repeatNCount: Int = 3,
+    val repeatRemaining: Int = 3,
+    val loopStartMs: Long? = null,
+    val loopEndMs: Long? = null,
     val isCurrentFavorite: Boolean = false,
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val canUndoQueue: Boolean = false,
-    val playbackError: String? = null
+    val playbackError: String? = null,
+    val usbBitPerfectStatus: UsbBitPerfectStatus? = null
 ) {
     val currentItem: QueueItem?
         get() = queue.getOrNull(currentIndex)
+    val isAbLoopActive: Boolean
+        get() = loopStartMs != null && loopEndMs != null && loopEndMs > loopStartMs
 }
 
 /**
@@ -62,6 +71,11 @@ class SonoraPlayerController(
     private var sleepPollJob: Job? = null
     private var undoSnapshot: QueueSnapshot? = null
     private var smartShuffleActive: Boolean = false
+    private var customRepeatMode: SonoraRepeatMode? = null
+    private var repeatNCount: Int = 3
+    private var repeatRemaining: Int = 3
+    private var lastObservedIndex: Int = -1
+    private var lastObservedPosMs: Long = 0L
     private var pendingPlayRequest: Pair<List<TrackEntity>, Int>? = null
     private var lastSyncedQueueCount: Int = -1
     private var lastFavoriteFp: String = ""
@@ -148,12 +162,18 @@ class SonoraPlayerController(
             mc.shuffleModeEnabled -> SonoraShuffleMode.RANDOM
             else -> SonoraShuffleMode.OFF
         }
-        val repeat = when (mc.repeatMode) {
+        val repeat = customRepeatMode ?: when (mc.repeatMode) {
             Player.REPEAT_MODE_ALL -> SonoraRepeatMode.ALL
             Player.REPEAT_MODE_ONE -> SonoraRepeatMode.ONE
             else -> SonoraRepeatMode.OFF
         }
         val activeFp = items.getOrNull(idx)?.fingerprint.orEmpty()
+        val trackChanged = lastObservedIndex != -1 && lastObservedIndex != idx
+        if (trackChanged && repeat == SonoraRepeatMode.STOP_AFTER_TRACK) {
+            mc.pause()
+            mc.seekTo(idx, 0L)
+        }
+        lastObservedIndex = idx
         _state.update {
             it.copy(
                 isConnected = true,
@@ -165,6 +185,10 @@ class SonoraPlayerController(
                 durationMs = dur,
                 shuffleMode = shuffle,
                 repeatMode = repeat,
+                repeatNCount = repeatNCount,
+                repeatRemaining = repeatRemaining,
+                loopStartMs = if (trackChanged) null else it.loopStartMs,
+                loopEndMs = if (trackChanged) null else it.loopEndMs,
                 canUndoQueue = undoSnapshot != null
             )
         }
@@ -196,9 +220,34 @@ class SonoraPlayerController(
                 if (mc != null && mc.isPlaying) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.takeIf { it > 0L } ?: _state.value.durationMs
-                    _state.update { it.copy(positionMs = pos, durationMs = dur) }
+                    val st = _state.value
+
+                    // A-B loop enforcement.
+                    val startA = st.loopStartMs
+                    val endB = st.loopEndMs
+                    if (startA != null && endB != null && endB > startA && pos >= endB) {
+                        mc.seekTo(startA)
+                    }
+
+                    // Repeat-N decrement when Media3 loops back to start of track.
+                    if (st.repeatMode == SonoraRepeatMode.REPEAT_N && lastObservedPosMs > 3_000L && pos < 1_000L) {
+                        repeatRemaining = (repeatRemaining - 1).coerceAtLeast(0)
+                        if (repeatRemaining <= 0) {
+                            customRepeatMode = SonoraRepeatMode.OFF
+                            mc.repeatMode = Player.REPEAT_MODE_OFF
+                            mc.pause()
+                        }
+                    }
+
+                    // Play song then stop near EOF.
+                    if (st.repeatMode == SonoraRepeatMode.STOP_AFTER_TRACK && dur > 2_000L && pos >= dur - 350L) {
+                        mc.pause()
+                    }
+
+                    lastObservedPosMs = pos
+                    _state.update { it.copy(positionMs = pos, durationMs = dur, repeatRemaining = repeatRemaining) }
                 }
-                delay(250L)
+                delay(200L)
             }
         }
     }
@@ -451,13 +500,59 @@ class SonoraPlayerController(
     }
 
     fun cycleRepeat() {
-        val mc = controller ?: return
-        mc.repeatMode = when (_state.value.repeatMode.next()) {
-            SonoraRepeatMode.OFF -> Player.REPEAT_MODE_OFF
-            SonoraRepeatMode.ALL -> Player.REPEAT_MODE_ALL
-            SonoraRepeatMode.ONE -> Player.REPEAT_MODE_ONE
+        setRepeatMode(_state.value.repeatMode.next())
+    }
+
+    fun setRepeatMode(mode: SonoraRepeatMode) {
+        val mc = controller ?: run {
+            customRepeatMode = mode
+            _state.update { it.copy(repeatMode = mode, repeatNCount = repeatNCount, repeatRemaining = repeatNCount) }
+            return
         }
+        customRepeatMode = when (mode) {
+            SonoraRepeatMode.REPEAT_N,
+            SonoraRepeatMode.STOP_AFTER_TRACK,
+            SonoraRepeatMode.STOP_AFTER_QUEUE -> mode
+            else -> null
+        }
+        if (mode == SonoraRepeatMode.REPEAT_N) {
+            repeatRemaining = repeatNCount
+        }
+        mc.repeatMode = when (mode) {
+            SonoraRepeatMode.OFF,
+            SonoraRepeatMode.STOP_AFTER_TRACK,
+            SonoraRepeatMode.STOP_AFTER_QUEUE -> Player.REPEAT_MODE_OFF
+            SonoraRepeatMode.ALL -> Player.REPEAT_MODE_ALL
+            SonoraRepeatMode.ONE,
+            SonoraRepeatMode.REPEAT_N -> Player.REPEAT_MODE_ONE
+        }
+        _state.update { it.copy(repeatMode = mode, repeatNCount = repeatNCount, repeatRemaining = repeatRemaining) }
         syncFromController(rebuildQueue = false)
+    }
+
+    fun setRepeatNCount(count: Int) {
+        repeatNCount = count.coerceIn(2, 99)
+        repeatRemaining = repeatNCount
+        _state.update { it.copy(repeatNCount = repeatNCount, repeatRemaining = repeatRemaining) }
+    }
+
+    fun setLoopPointA(positionMs: Long = _state.value.positionMs) {
+        _state.update { st ->
+            val end = st.loopEndMs?.takeIf { it > positionMs + 500L }
+            st.copy(loopStartMs = positionMs.coerceAtLeast(0L), loopEndMs = end)
+        }
+    }
+
+    fun setLoopPointB(positionMs: Long = _state.value.positionMs) {
+        _state.update { st ->
+            val start = st.loopStartMs ?: 0L
+            if (positionMs > start + 500L) st.copy(loopStartMs = start, loopEndMs = positionMs)
+            else st
+        }
+    }
+
+    fun clearAbLoop() {
+        _state.update { it.copy(loopStartMs = null, loopEndMs = null) }
     }
 
     fun toggleCurrentFavorite() {
@@ -523,11 +618,28 @@ class SonoraPlayerController(
     }
 
     fun setBitPerfectMode(enabled: Boolean) {
+        val sampleRate = _state.value.currentItem?.sampleRateHz
+        val status = UsbBitPerfectManager.queryAndApply(
+            context = context,
+            requestEnable = enabled,
+            preferredSampleRateHz = sampleRate
+        )
+        _state.update { it.copy(usbBitPerfectStatus = status) }
         val mc = controller ?: return
         val args = Bundle().apply {
             putBoolean(SonoraSessionCommands.EXTRA_BIT_PERFECT, enabled)
         }
         mc.sendCustomCommand(SonoraSessionCommands.CMD_SET_BIT_PERFECT, args)
+    }
+
+    fun refreshUsbBitPerfectStatus(requestEnabled: Boolean) {
+        val sampleRate = _state.value.currentItem?.sampleRateHz
+        val status = UsbBitPerfectManager.queryAndApply(
+            context = context,
+            requestEnable = requestEnabled,
+            preferredSampleRateHz = sampleRate
+        )
+        _state.update { it.copy(usbBitPerfectStatus = status) }
     }
 
     fun resumeLastPositionIfPresent(track: TrackEntity, lastPosMs: Long) {

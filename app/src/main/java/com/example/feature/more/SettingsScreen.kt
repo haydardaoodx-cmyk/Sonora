@@ -15,12 +15,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -35,7 +41,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,10 +54,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.core.crash.SonoraCrashHandler
+import com.example.core.designsystem.ThemeConfig
 import com.example.core.designsystem.ThemeMode
 import com.example.core.designsystem.segmentedCardShape
 import com.example.core.library.data.prefs.HeadphoneBehavior
 import com.example.core.library.data.prefs.SonoraSettings
+import com.example.core.library.tags.MultiValueConfig
 
 /**
  * Clean Phase 10 Settings screen containing ONLY working options in M3 Expressive segmented cards:
@@ -70,11 +81,19 @@ fun SettingsScreen(
     onOpenAudioEngine: () -> Unit,
     onOpenEditTabs: () -> Unit,
     onOpenAbout: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onUpdateThemeConfig: ((ThemeConfig) -> ThemeConfig) -> Unit = {},
+    onUpdateMultiValueConfig: (MultiValueConfig) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val hasCrashLog = remember { SonoraCrashHandler.readPendingCrashLog(context) != null }
+    var showGlassSheet by remember { mutableStateOf(false) }
+    var showColorsSheet by remember { mutableStateOf(false) }
+    var showFontsSheet by remember { mutableStateOf(false) }
+    var showShapesSheet by remember { mutableStateOf(false) }
+    var showNowPlayingSheet by remember { mutableStateOf(false) }
+    var showMultiValueSheet by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -101,11 +120,12 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // Appearance
+                // Appearance Studio
                 item(key = "sec_appearance") {
+                    val tc = settings.themeConfig
                     SettingsSection(title = "Appearance") {
                         Surface(
-                            shape = segmentedCardShape(0, 2, outerCorner = 24.dp, innerCorner = 8.dp),
+                            shape = segmentedCardShape(0, 7, outerCorner = 24.dp, innerCorner = 8.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -128,8 +148,53 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                        SettingsActionRow(
+                            title = "Glass & blur",
+                            subtitle = "${tc.glass.style.label} • ${tc.glass.radiusDp.toInt()}dp radius",
+                            icon = Icons.Rounded.BlurOn,
+                            index = 1,
+                            count = 7,
+                            onClick = { showGlassSheet = true },
+                            testTag = "settings_glass_row"
+                        )
+                        SettingsActionRow(
+                            title = "Colors, backgrounds & transitions",
+                            subtitle = "${tc.paletteChoice.label} • ${tc.backgroundStyle.label} • ${tc.trackTransition.label}",
+                            icon = Icons.Rounded.Palette,
+                            index = 2,
+                            count = 7,
+                            onClick = { showColorsSheet = true },
+                            testTag = "settings_colors_row"
+                        )
+                        SettingsActionRow(
+                            title = "Fonts (10 collections)",
+                            subtitle = "${tc.fontPreset.label} + Cairo Arabic",
+                            icon = Icons.Rounded.FontDownload,
+                            index = 3,
+                            count = 7,
+                            onClick = { showFontsSheet = true },
+                            testTag = "settings_fonts_row"
+                        )
+                        SettingsActionRow(
+                            title = "Element shapes",
+                            subtitle = "${tc.shapes.preset.label} • 30+ MaterialShapes",
+                            icon = Icons.Rounded.AutoAwesome,
+                            index = 4,
+                            count = 7,
+                            onClick = { showShapesSheet = true },
+                            testTag = "settings_shapes_row"
+                        )
+                        SettingsActionRow(
+                            title = "Now Playing designs (10)",
+                            subtitle = tc.nowPlayingDesign.label,
+                            icon = Icons.Rounded.PlayCircle,
+                            index = 5,
+                            count = 7,
+                            onClick = { showNowPlayingSheet = true },
+                            testTag = "settings_np_design_row"
+                        )
                         Surface(
-                            shape = segmentedCardShape(1, 2, outerCorner = 24.dp, innerCorner = 8.dp),
+                            shape = segmentedCardShape(6, 7, outerCorner = 24.dp, innerCorner = 8.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -140,7 +205,7 @@ fun SettingsScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Ambient particles", style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        "Sparse slow drift on lists and player (auto-paused in battery saver)",
+                                        "Sparse slow drift (auto-paused in battery saver)",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -163,32 +228,41 @@ fun SettingsScreen(
                             subtitle = "${settings.scanSettings.folderMode.label} • ${settings.scanSettings.selectedFolders.size} selected",
                             icon = Icons.Rounded.Folder,
                             index = 0,
-                            count = 4,
+                            count = 5,
                             onClick = onOpenFolders,
                             testTag = "settings_folders_row"
+                        )
+                        SettingsActionRow(
+                            title = "Multi-value splitting",
+                            subtitle = if (settings.multiValueConfig.enabled) "${settings.multiValueConfig.separators.size} separators • ${settings.multiValueConfig.exceptions.size} exceptions" else "Disabled",
+                            icon = Icons.Rounded.Tune,
+                            index = 1,
+                            count = 5,
+                            onClick = { showMultiValueSheet = true },
+                            testTag = "settings_multivalue_row"
                         )
                         SettingsSwitchRow(
                             title = "Hide recordings & voice notes",
                             subtitle = "Skip call logs and voice recorder folders",
                             checked = settings.scanSettings.hideRecordings,
                             onCheckedChange = onSetHideRecordings,
-                            index = 1,
-                            count = 4
+                            index = 2,
+                            count = 5
                         )
                         SettingsSwitchRow(
                             title = "Hide short clips",
                             subtitle = "Ignore clips shorter than ${settings.scanSettings.minDurationSeconds}s",
                             checked = settings.scanSettings.hideShortClips,
                             onCheckedChange = onSetHideShortClips,
-                            index = 2,
-                            count = 4
+                            index = 3,
+                            count = 5
                         )
                         SettingsActionRow(
                             title = "Rescan library",
                             subtitle = "Check device storage for added or removed tracks",
                             icon = Icons.Rounded.Refresh,
-                            index = 3,
-                            count = 4,
+                            index = 4,
+                            count = 5,
                             onClick = onRescanLibrary,
                             testTag = "settings_rescan_row"
                         )
@@ -280,6 +354,50 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showGlassSheet) {
+        GlassStudioSheet(
+            current = settings.themeConfig.glass,
+            onUpdate = { g -> onUpdateThemeConfig { it.copy(glass = g) } },
+            onDismiss = { showGlassSheet = false }
+        )
+    }
+    if (showColorsSheet) {
+        ColorsAndMotionStudioSheet(
+            config = settings.themeConfig,
+            onUpdate = onUpdateThemeConfig,
+            onDismiss = { showColorsSheet = false }
+        )
+    }
+    if (showFontsSheet) {
+        FontsStudioSheet(
+            current = settings.themeConfig.fontPreset,
+            onSelect = { f -> onUpdateThemeConfig { it.copy(fontPreset = f) } },
+            onDismiss = { showFontsSheet = false }
+        )
+    }
+    if (showShapesSheet) {
+        ShapesStudioSheet(
+            current = settings.themeConfig.shapes,
+            onUpdate = { s -> onUpdateThemeConfig { it.copy(shapes = s) } },
+            onDismiss = { showShapesSheet = false }
+        )
+    }
+    if (showNowPlayingSheet) {
+        NowPlayingDesignsSheet(
+            current = settings.themeConfig.nowPlayingDesign,
+            onSelect = { d -> onUpdateThemeConfig { it.copy(nowPlayingDesign = d) } },
+            onDismiss = { showNowPlayingSheet = false }
+        )
+    }
+    if (showMultiValueSheet) {
+        MultiValueSplittingSheet(
+            config = settings.multiValueConfig,
+            onUpdate = onUpdateMultiValueConfig,
+            onRescan = onRescanLibrary,
+            onDismiss = { showMultiValueSheet = false }
+        )
     }
 }
 

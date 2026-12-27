@@ -24,13 +24,19 @@ enum class SonoraShuffleMode(val id: String, val label: String) {
 
 enum class SonoraRepeatMode(val id: String, val label: String) {
     OFF("off", "Off"),
-    ALL("all", "All"),
-    ONE("one", "One");
+    ALL("all", "Repeat all"),
+    ONE("one", "Repeat one"),
+    REPEAT_N("repeat_n", "Repeat N times"),
+    STOP_AFTER_TRACK("stop_after_track", "Play song then stop"),
+    STOP_AFTER_QUEUE("stop_after_queue", "Play queue then stop");
 
     fun next(): SonoraRepeatMode = when (this) {
         OFF -> ALL
         ALL -> ONE
-        ONE -> OFF
+        ONE -> REPEAT_N
+        REPEAT_N -> STOP_AFTER_TRACK
+        STOP_AFTER_TRACK -> STOP_AFTER_QUEUE
+        STOP_AFTER_QUEUE -> OFF
     }
 
     companion object {
