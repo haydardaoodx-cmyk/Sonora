@@ -197,6 +197,45 @@ class SonoraCompanionHub(
         scope.launch(Dispatchers.IO) { phaseDao.removeTrackFromPlaylist(playlistId, fingerprint) }
     }
 
+    fun removeTracksFromPlaylist(playlistId: Long, fingerprints: Collection<String>) {
+        if (fingerprints.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            fingerprints.forEach { fp -> phaseDao.removeTrackFromPlaylist(playlistId, fp) }
+        }
+    }
+
+    fun createPlaylistAndAddTracks(
+        name: String,
+        tracks: List<TrackEntity>,
+        onDone: (Int) -> Unit = {}
+    ) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            val id = playlistDao.insertPlaylist(PlaylistEntity(name = clean))
+            phaseDao.upsertPlaylistMeta(PlaylistMetaEntity(playlistId = id))
+            if (tracks.isNotEmpty()) {
+                phaseDao.insertPlaylistTracks(
+                    tracks.distinctBy { it.fingerprint }.mapIndexed { idx, t ->
+                        PlaylistTrackCrossRef(id, idx, t.fingerprint)
+                    }
+                )
+            }
+            withContext(Dispatchers.Main) { onDone(tracks.size) }
+        }
+    }
+
+    fun setFavoriteBatch(fingerprints: Collection<String>, favorite: Boolean) {
+        if (fingerprints.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            val unique = fingerprints.distinct()
+            unique.forEach { fp ->
+                val existing = personalDao.observeState(fp).first() ?: TrackPersonalStateEntity(fingerprint = fp)
+                personalDao.upsert(existing.copy(isFavorite = favorite))
+            }
+        }
+    }
+
     fun reorderPlaylistTracks(playlistId: Long, orderedFingerprints: List<String>) {
         scope.launch(Dispatchers.IO) {
             phaseDao.clearPlaylistTracks(playlistId)

@@ -144,9 +144,14 @@ fun TrackStatsPopup(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        GlassSurface(
+        Surface(
             shape = RoundedCornerShape(32.dp),
-            tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            ),
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 580.dp)

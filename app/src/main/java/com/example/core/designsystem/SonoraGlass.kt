@@ -80,7 +80,9 @@ fun Modifier.sonoraGlass(
     hazeState: HazeState? = LocalSonoraHazeState.current,
     layerBackdrop: LayerBackdrop? = LocalSonoraBackdrop.current,
     sky: Sky? = LocalSonoraSky.current,
-    progressiveTopToBottom: Boolean = false
+    progressiveTopToBottom: Boolean = false,
+    allowBackdrop: Boolean = true,
+    allowLens: Boolean = true
 ): Modifier {
     val tokens = SonoraTheme.tokens
     val isDark = tokens.isDark
@@ -93,6 +95,10 @@ fun Modifier.sonoraGlass(
     val radiusDp = config.radiusDp.coerceIn(4f, 40f)
     val tintAlpha = config.tintAlpha.coerceIn(0.10f, 0.96f)
     val noise = config.noiseAmount.coerceIn(0f, 0.25f)
+    val canUseLiquidBackdrop = allowBackdrop &&
+        layerBackdrop != null &&
+        tokens.canBlur &&
+        tokens.apiLevel >= Build.VERSION_CODES.TIRAMISU
 
     // Crisp 1dp top-left light edge highlight replaces muddy drop shadows.
     val edgeBrush = when (effectiveStyle) {
@@ -153,20 +159,26 @@ fun Modifier.sonoraGlass(
         }
 
         GlassStyle.LIQUID_GLASS -> {
-            if (layerBackdrop != null && tokens.canBlur) {
+            if (canUseLiquidBackdrop && layerBackdrop != null) {
                 // Do NOT pre-clip before drawBackdrop so refraction & specular rim render cleanly.
+                // Guard lens strictly to API 33+ and clamp refraction to prevent RenderNode/AGSL crashes.
+                val safeBlurDp = (radiusDp * 0.42f).coerceIn(4f, 18f)
+                val safeRefractionHeightDp = (radiusDp * 0.45f).coerceIn(6f, 12f)
+                val safeRefractionAmountDp = (radiusDp * 0.85f).coerceIn(10f, 20f)
                 this.drawBackdrop(
                     backdrop = layerBackdrop,
                     shape = { shape },
                     effects = {
                         vibrancy()
-                        blur((radiusDp * 0.48f).coerceAtLeast(4f).dp.toPx())
-                        lens(
-                            refractionHeight = (radiusDp * 0.85f).coerceAtLeast(16f).dp.toPx(),
-                            refractionAmount = (radiusDp * 1.45f).coerceAtLeast(24f).dp.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = true
-                        )
+                        blur(safeBlurDp.dp.toPx())
+                        if (allowLens && size.minDimension > safeRefractionHeightDp.dp.toPx() * 2.5f) {
+                            lens(
+                                refractionHeight = safeRefractionHeightDp.dp.toPx(),
+                                refractionAmount = safeRefractionAmountDp.dp.toPx(),
+                                depthEffect = true,
+                                chromaticAberration = false
+                            )
+                        }
                     },
                     highlight = { Highlight.Default },
                     shadow = { null },
@@ -174,27 +186,27 @@ fun Modifier.sonoraGlass(
                     onDrawSurface = {
                         drawRect(
                             color = tintColor.copy(
-                                alpha = (tintAlpha * 0.28f).coerceIn(0.08f, 0.44f)
+                                alpha = (tintAlpha * 0.34f).coerceIn(0.10f, 0.50f)
                             )
                         )
                     }
                 )
-            } else if (hazeState != null && tokens.canBlur) {
+            } else if (hazeState != null && tokens.canBlur && allowBackdrop) {
                 this.clip(shape)
                     .hazeEffect(
                         state = hazeState,
                         style = HazeStyle(
                             backgroundColor = Color.Transparent,
-                            tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.34f).coerceIn(0.10f, 0.48f))),
+                            tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.42f).coerceIn(0.16f, 0.60f))),
                             blurRadius = (radiusDp * 0.65f).dp,
                             noiseFactor = 0f
                         )
                     )
-                    .border(BorderStroke(1.25.dp, edgeBrush), shape)
+                    .border(BorderStroke(1.dp, edgeBrush), shape)
             } else {
                 this.clip(shape)
-                    .background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.76f)))
-                    .border(BorderStroke(1.25.dp, edgeBrush), shape)
+                    .background(tintColor.copy(alpha = tintAlpha.coerceAtLeast(0.84f)))
+                    .border(BorderStroke(1.dp, edgeBrush), shape)
             }
         }
 
@@ -333,6 +345,8 @@ fun GlassSurface(
     config: GlassConfig = SonoraTheme.tokens.themeConfig.glass,
     tintColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     progressiveTopToBottom: Boolean = false,
+    allowBackdrop: Boolean = true,
+    allowLens: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
@@ -340,7 +354,9 @@ fun GlassSurface(
             shape = shape,
             config = config,
             tintColor = tintColor,
-            progressiveTopToBottom = progressiveTopToBottom
+            progressiveTopToBottom = progressiveTopToBottom,
+            allowBackdrop = allowBackdrop,
+            allowLens = allowLens
         ),
         content = content
     )

@@ -81,6 +81,7 @@ fun SonoraAmbientParticles(
     modifier: Modifier = Modifier,
     dotCount: Int = 22,
     effectOverride: AmbientEffectId? = null,
+    effectsOverride: List<AmbientEffectId>? = null,
     densityOverride: Float? = null,
     speedOverride: Float? = null,
     isPreview: Boolean = false,
@@ -90,7 +91,13 @@ fun SonoraAmbientParticles(
     val lifecycleOwner = LocalLifecycleOwner.current
     val themeConfig = SonoraTheme.tokens.themeConfig
     val reduceMotion = SonoraTheme.tokens.motion.reduceMotion
-    val effect = effectOverride ?: themeConfig.ambientEffect
+    val activeEffects = remember(effectsOverride, effectOverride, themeConfig.activeAmbientEffects, themeConfig.ambientEffect) {
+        when {
+            effectsOverride != null -> effectsOverride.distinct().take(3)
+            effectOverride != null -> listOf(effectOverride)
+            else -> themeConfig.effectiveAmbientEffects
+        }
+    }
     val density = (densityOverride ?: themeConfig.ambientDensity).coerceIn(0.2f, 2.0f)
     val speed = (speedOverride ?: themeConfig.ambientSpeed).coerceIn(0.2f, 2.0f)
 
@@ -104,12 +111,13 @@ fun SonoraAmbientParticles(
     }
     val powerSave = remember(context, isResumed) { isPowerSaveModeEnabled(context) }
 
-    if ((!enabled && !isPreview) || reduceMotion || (!isPreview && powerSave)) return
+    if ((!enabled && !isPreview) || reduceMotion || (!isPreview && powerSave) || activeEffects.isEmpty()) return
 
-    val pool = remember { AmbientParticlePool(maxCount = 96) }
+    // One pre-allocated pool per simultaneous slot (max 3), zero per-frame allocations!
+    val pools = remember { Array(3) { AmbientParticlePool(maxCount = 56) } }
 
     var tickMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(isResumed, effect) {
+    LaunchedEffect(isResumed, activeEffects) {
         if (!isResumed) return@LaunchedEffect
         val startNanos = withFrameNanos { it }
         while (true) {
@@ -131,44 +139,56 @@ fun SonoraAmbientParticles(
         listOf(Color(0xFFFFB7C5), Color(0xFFFF8FAB), Color(0xFFFFD6E0))
     }
 
+    // Slight density trim when stacking 2 or 3 effects so the canvas stays tasteful and crisp.
+    val stackScale = when (activeEffects.size) {
+        1 -> 1.0f
+        2 -> 0.78f
+        else -> 0.64f
+    }
+
     Canvas(modifier = modifier.fillMaxSize()) {
         val t = (tickMs * 0.001f) * speed
         val w = size.width
         val h = size.height
         val minDim = size.minDimension.coerceAtLeast(1f)
-        val baseCount = when (effect) {
-            AmbientEffectId.RAIN -> 46
-            AmbientEffectId.SNOW -> 42
-            AmbientEffectId.SNOWFLAKES -> 22
-            AmbientEffectId.TWINKLING_STARS -> 36
-            AmbientEffectId.FIREFLIES -> 18
-            AmbientEffectId.BUBBLES -> 20
-            AmbientEffectId.FLYING_BIRDS -> 10
-            AmbientEffectId.WALKING_CHARACTERS -> 6
-            AmbientEffectId.FIREWORKS -> 4
-            AmbientEffectId.SHOOTING_STARS -> 5
-            AmbientEffectId.FALLING_PETALS -> 24
-            AmbientEffectId.AUTUMN_LEAVES -> 18
-            AmbientEffectId.MUSIC_NOTES -> 16
-            AmbientEffectId.PARTICLES -> dotCount
-        }
-        val activeCount = (baseCount * density).toInt().coerceIn(2, pool.items.size)
 
-        when (effect) {
-            AmbientEffectId.PARTICLES -> drawParticles(pool, activeCount, t, w, h, minDim, palette)
-            AmbientEffectId.FIREWORKS -> drawFireworks(pool, activeCount, t, w, h, minDim, palette)
-            AmbientEffectId.TWINKLING_STARS -> drawTwinklingStars(pool, activeCount, t, w, h, minDim, palette, onBg)
-            AmbientEffectId.FLYING_BIRDS -> drawFlyingBirds(pool, activeCount, t, w, h, minDim, onBg)
-            AmbientEffectId.WALKING_CHARACTERS -> drawWalkingSprites(pool, activeCount, t, w, h, minDim, c0, onBg, edgeFractions)
-            AmbientEffectId.SNOW -> drawSnow(pool, activeCount, t, w, h, minDim, onBg)
-            AmbientEffectId.SNOWFLAKES -> drawSnowflakes(pool, activeCount, t, w, h, minDim, onBg, c1)
-            AmbientEffectId.RAIN -> drawRain(pool, activeCount, t, w, h, minDim, c0, onBg)
-            AmbientEffectId.BUBBLES -> drawBubbles(pool, activeCount, t, w, h, minDim, palette)
-            AmbientEffectId.FIREFLIES -> drawFireflies(pool, activeCount, t, w, h, minDim, palette)
-            AmbientEffectId.FALLING_PETALS -> drawPetals(pool, activeCount, t, w, h, minDim, petals)
-            AmbientEffectId.AUTUMN_LEAVES -> drawLeaves(pool, activeCount, t, w, h, minDim, warmLeaves)
-            AmbientEffectId.MUSIC_NOTES -> drawMusicNotes(pool, activeCount, t, w, h, minDim, palette)
-            AmbientEffectId.SHOOTING_STARS -> drawShootingStars(pool, activeCount, t, w, h, minDim, c0, onBg)
+        activeEffects.forEachIndexed { slotIdx, effect ->
+            val pool = pools[slotIdx.coerceIn(0, 2)]
+            val slotTime = t + slotIdx * 1.73f
+            val baseCount = when (effect) {
+                AmbientEffectId.RAIN -> 44
+                AmbientEffectId.SNOW -> 40
+                AmbientEffectId.SNOWFLAKES -> 20
+                AmbientEffectId.TWINKLING_STARS -> 34
+                AmbientEffectId.FIREFLIES -> 18
+                AmbientEffectId.BUBBLES -> 18
+                AmbientEffectId.FLYING_BIRDS -> 9
+                AmbientEffectId.WALKING_CHARACTERS -> 5
+                AmbientEffectId.FIREWORKS -> 4
+                AmbientEffectId.SHOOTING_STARS -> 5
+                AmbientEffectId.FALLING_PETALS -> 22
+                AmbientEffectId.AUTUMN_LEAVES -> 16
+                AmbientEffectId.MUSIC_NOTES -> 14
+                AmbientEffectId.PARTICLES -> dotCount
+            }
+            val activeCount = (baseCount * density * stackScale).toInt().coerceIn(2, pool.items.size)
+
+            when (effect) {
+                AmbientEffectId.PARTICLES -> drawParticles(pool, activeCount, slotTime, w, h, minDim, palette)
+                AmbientEffectId.FIREWORKS -> drawFireworks(pool, activeCount, slotTime, w, h, minDim, palette)
+                AmbientEffectId.TWINKLING_STARS -> drawTwinklingStars(pool, activeCount, slotTime, w, h, minDim, palette, onBg)
+                AmbientEffectId.FLYING_BIRDS -> drawFlyingBirds(pool, activeCount, slotTime, w, h, minDim, onBg)
+                AmbientEffectId.WALKING_CHARACTERS -> drawWalkingSprites(pool, activeCount, slotTime, w, h, minDim, c0, onBg, edgeFractions)
+                AmbientEffectId.SNOW -> drawSnow(pool, activeCount, slotTime, w, h, minDim, onBg)
+                AmbientEffectId.SNOWFLAKES -> drawSnowflakes(pool, activeCount, slotTime, w, h, minDim, onBg, c1)
+                AmbientEffectId.RAIN -> drawRain(pool, activeCount, slotTime, w, h, minDim, c0, onBg)
+                AmbientEffectId.BUBBLES -> drawBubbles(pool, activeCount, slotTime, w, h, minDim, palette)
+                AmbientEffectId.FIREFLIES -> drawFireflies(pool, activeCount, slotTime, w, h, minDim, palette)
+                AmbientEffectId.FALLING_PETALS -> drawPetals(pool, activeCount, slotTime, w, h, minDim, petals)
+                AmbientEffectId.AUTUMN_LEAVES -> drawLeaves(pool, activeCount, slotTime, w, h, minDim, warmLeaves)
+                AmbientEffectId.MUSIC_NOTES -> drawMusicNotes(pool, activeCount, slotTime, w, h, minDim, palette)
+                AmbientEffectId.SHOOTING_STARS -> drawShootingStars(pool, activeCount, slotTime, w, h, minDim, c0, onBg)
+            }
         }
     }
 }

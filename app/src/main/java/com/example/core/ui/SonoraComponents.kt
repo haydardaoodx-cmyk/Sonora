@@ -11,8 +11,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -34,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
@@ -153,6 +157,7 @@ fun Modifier.squishyPress(
  * - Overflow menu inside a tonal pill (>= 48dp touch target)
  * - ZERO MP3 clutter badges, ZERO stagger delays on scroll.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SonoraTrackRow(
     track: TrackEntity,
@@ -161,6 +166,9 @@ fun SonoraTrackRow(
     isPlaying: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
     onPlayNext: (() -> Unit)? = null,
     onAddToQueue: (() -> Unit)? = null,
     onLocate: (() -> Unit)? = null,
@@ -170,17 +178,18 @@ fun SonoraTrackRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val motion = SonoraTheme.tokens.motion
+    val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     val targetTop = when {
-        isPlaying -> 36.dp
+        isPlaying || isSelected -> 28.dp
         index == 0 -> 24.dp
-        else -> 8.dp
+        else -> 6.dp
     }
     val targetBottom = when {
-        isPlaying -> 36.dp
+        isPlaying || isSelected -> 28.dp
         index == count - 1 -> 24.dp
-        else -> 8.dp
+        else -> 6.dp
     }
     val topCorner by animateDpAsState(targetTop, motion.expressiveSpring(), label = "row_top_corner")
     val bottomCorner by animateDpAsState(targetBottom, motion.expressiveSpring(), label = "row_bottom_corner")
@@ -191,24 +200,25 @@ fun SonoraTrackRow(
         bottomEnd = bottomCorner
     )
 
+    val cs = MaterialTheme.colorScheme
     val bgColor by animateColorAsState(
-        targetValue = if (isPlaying) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+        targetValue = when {
+            isSelected -> cs.secondaryContainer
+            isPlaying -> cs.primaryContainer
+            else -> cs.surfaceContainer.copy(alpha = 0.88f)
         },
         animationSpec = motion.snappySpring(),
         label = "row_bg"
     )
-    val titleColor = if (isPlaying) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
+    val titleColor = when {
+        isSelected -> cs.onSecondaryContainer
+        isPlaying -> cs.onPrimaryContainer
+        else -> cs.onSurface
     }
-    val subtitleColor = if (isPlaying) {
-        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+    val subtitleColor = when {
+        isSelected -> cs.onSecondaryContainer.copy(alpha = 0.78f)
+        isPlaying -> cs.onPrimaryContainer.copy(alpha = 0.80f)
+        else -> cs.onSurfaceVariant
     }
 
     Surface(
@@ -217,12 +227,22 @@ fun SonoraTrackRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
-            .squishyPress(interactionSource, pressedScale = 0.98f)
+            .squishyPress(interactionSource, pressedScale = 0.985f)
             .clip(shape)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick?.let { longAction ->
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        longAction()
+                    }
+                }
+            )
+            .then(
+                if (isSelected) Modifier.border(1.5.dp, cs.primary, shape)
+                else Modifier
             )
             .testTag("track_row_${track.id}")
     ) {
@@ -235,16 +255,34 @@ fun SonoraTrackRow(
         ) {
             val artShapes = SonoraTheme.tokens.themeConfig.shapes
             val listArtShape = remember(artShapes) { artShapes.listArtShape() }
-            SonoraArtwork(
-                contentUri = track.contentUri,
-                filePath = track.filePath,
-                albumId = track.albumId,
-                contentDescription = track.title,
-                shape = listArtShape,
-                iconSize = 22.dp,
-                maxDecodePx = 168,
-                modifier = Modifier.size(56.dp)
-            )
+            Box(modifier = Modifier.size(56.dp)) {
+                SonoraArtwork(
+                    contentUri = track.contentUri,
+                    filePath = track.filePath,
+                    albumId = track.albumId,
+                    contentDescription = track.title,
+                    shape = listArtShape,
+                    iconSize = 22.dp,
+                    maxDecodePx = 168,
+                    modifier = Modifier.matchParentSize()
+                )
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(listArtShape)
+                            .background(cs.primary.copy(alpha = 0.76f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Selected",
+                            tint = cs.onPrimary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -266,63 +304,92 @@ fun SonoraTrackRow(
                 )
             }
 
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.testTag("track_menu_${track.id}")
+            if (isSelectionMode) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                            .background(if (isSelected) cs.primary else Color.Transparent)
+                            .border(
+                                width = 2.dp,
+                                color = if (isSelected) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.6f),
+                                shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Track options",
-                            tint = if (isPlaying) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = cs.onPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    onPlayNext?.let { action ->
-                        DropdownMenuItem(
-                            text = { Text("Play next") },
-                            onClick = { menuExpanded = false; action() }
-                        )
+            } else {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.testTag("track_menu_${track.id}")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isPlaying) cs.primary.copy(alpha = 0.18f)
+                                    else cs.surfaceContainerHighest.copy(alpha = 0.85f)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Track options",
+                                tint = if (isPlaying) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
-                    onAddToQueue?.let { action ->
-                        DropdownMenuItem(
-                            text = { Text("Add to queue") },
-                            onClick = { menuExpanded = false; action() }
-                        )
-                    }
-                    onToggleFavorite?.let { action ->
-                        DropdownMenuItem(
-                            text = { Text(if (isFavorite) "Remove from Liked" else "Like song") },
-                            onClick = { menuExpanded = false; action() }
-                        )
-                    }
-                    onLocate?.let { action ->
-                        DropdownMenuItem(
-                            text = { Text("File details") },
-                            onClick = { menuExpanded = false; action() }
-                        )
-                    }
-                    onEditTags?.let { action ->
-                        DropdownMenuItem(
-                            text = { Text("Edit tags") },
-                            onClick = { menuExpanded = false; action() }
-                        )
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        onPlayNext?.let { action ->
+                            DropdownMenuItem(
+                                text = { Text("Play next") },
+                                onClick = { menuExpanded = false; action() }
+                            )
+                        }
+                        onAddToQueue?.let { action ->
+                            DropdownMenuItem(
+                                text = { Text("Add to queue") },
+                                onClick = { menuExpanded = false; action() }
+                            )
+                        }
+                        onToggleFavorite?.let { action ->
+                            DropdownMenuItem(
+                                text = { Text(if (isFavorite) "Remove from Liked" else "Like song") },
+                                onClick = { menuExpanded = false; action() }
+                            )
+                        }
+                        onLocate?.let { action ->
+                            DropdownMenuItem(
+                                text = { Text("File details") },
+                                onClick = { menuExpanded = false; action() }
+                            )
+                        }
+                        onEditTags?.let { action ->
+                            DropdownMenuItem(
+                                text = { Text("Edit tags") },
+                                onClick = { menuExpanded = false; action() }
+                            )
+                        }
                     }
                 }
             }

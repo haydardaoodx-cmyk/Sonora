@@ -6,9 +6,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -281,7 +289,11 @@ fun SonoraAppShell(
     val trackTags by viewModel.hub.trackTags.collectAsStateWithLifecycle()
     val trackMoods by viewModel.hub.trackMoods.collectAsStateWithLifecycle()
     val personalStates by viewModel.hub.personalStates.collectAsStateWithLifecycle()
+    val artistIndex by viewModel.artistIndex.collectAsStateWithLifecycle()
     val backupStatusMessage by viewModel.backupStatusMessage.collectAsStateWithLifecycle()
+    val favoriteFps = remember(personalStates) {
+        personalStates.filter { it.isFavorite }.mapTo(HashSet()) { it.fingerprint }
+    }
 
     val visibleTabs = remember(settings.tabOrder, settings.visibleTabs) {
         settings.visibleOrderedTabs()
@@ -361,6 +373,26 @@ fun SonoraAppShell(
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar("Added to queue: ${track.title}", duration = SnackbarDuration.Short)
+        }
+    }
+
+    val handlePlayNextBatch: (List<TrackEntity>) -> Unit = { list ->
+        if (list.isNotEmpty()) {
+            viewModel.playNextBatch(list)
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("Playing next: ${list.size} songs", duration = SnackbarDuration.Short)
+            }
+        }
+    }
+
+    val handleAddToQueueBatch: (List<TrackEntity>) -> Unit = { list ->
+        if (list.isNotEmpty()) {
+            viewModel.addToQueueBatch(list)
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("Added ${list.size} songs to queue", duration = SnackbarDuration.Short)
+            }
         }
     }
 
@@ -534,86 +566,163 @@ fun SonoraAppShell(
                             .layerBackdrop(layerBackdrop)
                             .sky(sky)
                             .hazeSource(hazeState)
-                        val activeEntity = entityTarget
-                        if (activeEntity != null) {
-                            // Keep EntityDetailScreen outside backdropMod so it never self-samples.
-                            EntityDetailScreen(
-                                target = activeEntity,
-                                allTracks = allTracks,
-                                multiValueConfig = settings.multiValueConfig,
-                                onPlayTracks = viewModel::playFromList,
-                                onOpenAlbum = { album -> entityTarget = EntityPageTarget(EntityKind.ALBUM, album) },
-                                onOpenArtist = { artist -> entityTarget = EntityPageTarget(EntityKind.ARTIST, artist) },
-                                onBack = { entityTarget = null },
-                                modifier = mod
-                            )
-                        } else if (isSearchOpen) {
-                            SearchScreen(
-                                searchState = searchState,
-                                recentSearches = recentSearches,
-                                sortOption = settings.sortOptionFor(SortListKeys.SEARCH),
-                                particlesEnabled = settings.particlesEnabled,
-                                currentTrackId = currentTrackId,
-                                bottomPadding = listBottomPad,
-                                onPlayFromList = viewModel::playFromList,
-                                onPlayNext = handlePlayNext,
-                                onAddToQueue = handleAddToQueue,
-                                onQueryChange = viewModel::onSearchQueryChanged,
-                                onSetSort = { opt -> viewModel.setSortForList(SortListKeys.SEARCH, opt) },
-                                onSaveSearch = { q -> viewModel.hub.recordSearch(q) },
-                                onDeleteSearch = viewModel.hub::deleteSearch,
-                                modifier = backdropMod
-                            )
-                        } else if (activeTab == NavTab.HOME) {
-                            HomeScreen(
-                                settings = settings,
-                                counts = counts,
-                                scanStatus = scanStatus,
-                                recentlyAdded = recentlyAdded,
-                                allTracks = allTracks,
-                                currentTrackId = currentTrackId,
-                                bottomPadding = listBottomPad,
-                                onPlayFromList = viewModel::playFromList,
-                                onPlayNext = handlePlayNext,
-                                onAddToQueue = handleAddToQueue,
-                                onTriggerScan = { viewModel.triggerScan() },
-                                onOpenSettings = { subScreen = AppSubScreen.SETTINGS },
-                                onOpenFolders = { subScreen = AppSubScreen.SCANNER },
-                                onNavigateTab = { tab ->
-                                    entityTarget = null
-                                    isSearchOpen = false
-                                    activeTab = tab
-                                },
-                                modifier = backdropMod
-                            )
-                        } else {
-                            LibraryScreen(
-                                activeTab = activeTab,
-                                settings = settings,
-                                viewModel = viewModel,
-                                tracks = allTracks,
-                                likedTracks = likedTracks,
-                                albums = albums,
-                                artists = artists,
-                                genres = genres,
-                                folders = folders,
-                                playlists = playlists,
-                                currentTrackId = currentTrackId,
-                                bottomPadding = listBottomPad,
-                                onPlayFromList = viewModel::playFromList,
-                                onPlayNext = handlePlayNext,
-                                onAddToQueue = handleAddToQueue,
-                                onSetSort = viewModel::setSortForList,
-                                onCreatePlaylist = viewModel::createPlaylist,
-                                onDeletePlaylist = viewModel::deletePlaylist,
-                                onOpenSmartBuilder = { subScreen = AppSubScreen.SMART_BUILDER },
-                                onOpenTagEditor = { seed ->
-                                    tagEditorSeedTracks = seed
-                                    subScreen = AppSubScreen.TAG_EDITOR
-                                },
-                                onOpenFolders = { subScreen = AppSubScreen.SCANNER },
-                                modifier = backdropMod
-                            )
+                        AnimatedContent(
+                            targetState = entityTarget,
+                            transitionSpec = {
+                                if (targetState != null) {
+                                    (slideInVertically(
+                                        initialOffsetY = { it / 14 },
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioLowBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    ) + scaleIn(
+                                        initialScale = 0.96f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioLowBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    ) + fadeIn()) togetherWith (scaleOut(targetScale = 0.98f) + fadeOut())
+                                } else {
+                                    (scaleIn(initialScale = 0.98f) + fadeIn()) togetherWith (
+                                        slideOutVertically(targetOffsetY = { it / 16 }) + fadeOut()
+                                    )
+                                }
+                            },
+                            label = "entity_page_transition"
+                        ) { activeEntity ->
+                            if (activeEntity != null) {
+                                // Keep EntityDetailScreen outside backdropMod so it never self-samples.
+                                EntityDetailScreen(
+                                    target = activeEntity,
+                                    allTracks = allTracks,
+                                    multiValueConfig = settings.multiValueConfig,
+                                    onPlayTracks = viewModel::playFromList,
+                                    onOpenAlbum = { album -> entityTarget = EntityPageTarget(EntityKind.ALBUM, album) },
+                                    onOpenArtist = { artist -> entityTarget = EntityPageTarget(EntityKind.ARTIST, artist) },
+                                    onBack = { entityTarget = null },
+                                    modifier = mod,
+                                    artistIndex = artistIndex,
+                                    playlists = playlists,
+                                    favoriteFps = favoriteFps,
+                                    currentTrackId = currentTrackId,
+                                    bottomPadding = listBottomPad,
+                                    onOpenGenre = { genre -> entityTarget = EntityPageTarget(EntityKind.GENRE, genre) },
+                                    onPlayNext = handlePlayNext,
+                                    onAddToQueue = handleAddToQueue,
+                                    onPlayNextBatch = handlePlayNextBatch,
+                                    onAddToQueueBatch = handleAddToQueueBatch,
+                                    onToggleFavorite = { t ->
+                                        viewModel.hub.setFavorite(t.fingerprint, t.fingerprint !in favoriteFps)
+                                    },
+                                    onToggleFavoriteBatch = { list, fav ->
+                                        viewModel.hub.setFavoriteBatch(list.map { it.fingerprint }, fav)
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                if (fav) "Liked ${list.size} songs" else "Removed ${list.size} from Liked",
+                                                duration = SnackbarDuration.Short
+                                            )
+                                        }
+                                    },
+                                    onAddTracksToPlaylist = { pid, list ->
+                                        viewModel.hub.addTracksToPlaylist(pid, list) { added, skipped ->
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val msg = if (skipped > 0) "Added $added ($skipped already in playlist)"
+                                                else "Added $added to playlist"
+                                                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                                            }
+                                        }
+                                    },
+                                    onCreatePlaylistAndAdd = { name, list ->
+                                        viewModel.hub.createPlaylistAndAddTracks(name, list) { added ->
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(
+                                                    "Created \"$name\" with $added songs",
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onOpenTagEditor = { seed ->
+                                        tagEditorSeedTracks = seed
+                                        subScreen = AppSubScreen.TAG_EDITOR
+                                    }
+                                )
+                            } else if (isSearchOpen) {
+                                SearchScreen(
+                                    searchState = searchState,
+                                    recentSearches = recentSearches,
+                                    sortOption = settings.sortOptionFor(SortListKeys.SEARCH),
+                                    particlesEnabled = settings.particlesEnabled,
+                                    currentTrackId = currentTrackId,
+                                    bottomPadding = listBottomPad,
+                                    onPlayFromList = viewModel::playFromList,
+                                    onPlayNext = handlePlayNext,
+                                    onAddToQueue = handleAddToQueue,
+                                    onQueryChange = viewModel::onSearchQueryChanged,
+                                    onSetSort = { opt -> viewModel.setSortForList(SortListKeys.SEARCH, opt) },
+                                    onSaveSearch = { q -> viewModel.hub.recordSearch(q) },
+                                    onDeleteSearch = viewModel.hub::deleteSearch,
+                                    modifier = backdropMod
+                                )
+                            } else if (activeTab == NavTab.HOME) {
+                                HomeScreen(
+                                    settings = settings,
+                                    counts = counts,
+                                    scanStatus = scanStatus,
+                                    recentlyAdded = recentlyAdded,
+                                    allTracks = allTracks,
+                                    currentTrackId = currentTrackId,
+                                    bottomPadding = listBottomPad,
+                                    onPlayFromList = viewModel::playFromList,
+                                    onPlayNext = handlePlayNext,
+                                    onAddToQueue = handleAddToQueue,
+                                    onTriggerScan = { viewModel.triggerScan() },
+                                    onOpenSettings = { subScreen = AppSubScreen.SETTINGS },
+                                    onOpenFolders = { subScreen = AppSubScreen.SCANNER },
+                                    onNavigateTab = { tab ->
+                                        entityTarget = null
+                                        isSearchOpen = false
+                                        activeTab = tab
+                                    },
+                                    modifier = backdropMod
+                                )
+                            } else {
+                                LibraryScreen(
+                                    activeTab = activeTab,
+                                    settings = settings,
+                                    viewModel = viewModel,
+                                    tracks = allTracks,
+                                    likedTracks = likedTracks,
+                                    albums = albums,
+                                    artists = artists,
+                                    genres = genres,
+                                    folders = folders,
+                                    playlists = playlists,
+                                    currentTrackId = currentTrackId,
+                                    bottomPadding = listBottomPad,
+                                    onPlayFromList = viewModel::playFromList,
+                                    onPlayNext = handlePlayNext,
+                                    onAddToQueue = handleAddToQueue,
+                                    onSetSort = viewModel::setSortForList,
+                                    onCreatePlaylist = viewModel::createPlaylist,
+                                    onDeletePlaylist = viewModel::deletePlaylist,
+                                    onOpenSmartBuilder = { subScreen = AppSubScreen.SMART_BUILDER },
+                                    onOpenTagEditor = { seed ->
+                                        tagEditorSeedTracks = seed
+                                        subScreen = AppSubScreen.TAG_EDITOR
+                                    },
+                                    onOpenFolders = { subScreen = AppSubScreen.SCANNER },
+                                    modifier = backdropMod,
+                                    artistIndex = artistIndex,
+                                    onOpenArtistPage = { name -> entityTarget = EntityPageTarget(EntityKind.ARTIST, name) },
+                                    onOpenAlbumPage = { name -> entityTarget = EntityPageTarget(EntityKind.ALBUM, name) },
+                                    onOpenGenrePage = { name -> entityTarget = EntityPageTarget(EntityKind.GENRE, name) }
+                                )
+                            }
                         }
                     }
 

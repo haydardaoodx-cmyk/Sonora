@@ -32,6 +32,7 @@ import com.example.core.library.data.db.PlayEventEntity
 import com.example.core.library.data.db.TagEntity
 import com.example.core.library.data.db.TrackEntity
 import com.example.core.library.data.db.TrackPlayStatsSummary
+import com.example.core.library.tags.ArtistIndex
 import com.example.core.library.tags.MultiValueConfig
 import com.example.core.library.data.prefs.AudioPreferences
 import com.example.core.library.data.prefs.CompanionPreferences
@@ -56,8 +57,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -168,6 +172,15 @@ class SonoraViewModel @Inject constructor(
         tracks.filter { it.fingerprint in favFps }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Pre-indexed off the main thread for O(1) artist pages & latest-song artist pictures!
+    val artistIndex: StateFlow<ArtistIndex> = combine(
+        allTracks,
+        settings.map { it.multiValueConfig }.distinctUntilChanged()
+    ) { tracks, mvConfig ->
+        ArtistIndex.build(tracks, mvConfig)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ArtistIndex.Empty)
+
     private var searchJob: Job? = null
 
     init {
@@ -204,8 +217,16 @@ class SonoraViewModel @Inject constructor(
         playerController.playNext(track)
     }
 
+    fun playNextBatch(tracks: List<TrackEntity>) {
+        tracks.asReversed().forEach { playerController.playNext(it) }
+    }
+
     fun addToQueue(track: TrackEntity) {
         playerController.addToQueue(track)
+    }
+
+    fun addToQueueBatch(tracks: List<TrackEntity>) {
+        tracks.forEach { playerController.addToQueue(it) }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {

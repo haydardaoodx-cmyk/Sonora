@@ -66,14 +66,16 @@ private class MorphProgressShape(
     private val morph: Morph,
     private val progressProvider: () -> Float
 ) : Shape {
+    private val rawPath = android.graphics.Path()
+    private val matrix = android.graphics.Matrix()
+
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val rawPath = android.graphics.Path()
+        rawPath.rewind()
         morph.toPath(progressProvider().coerceIn(0f, 1f), rawPath)
-        val path = rawPath.asComposePath()
-        val m = Matrix()
-        m.scale(size.width, size.height)
-        path.transform(m)
-        return Outline.Generic(path)
+        matrix.reset()
+        matrix.setScale(size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+        rawPath.transform(matrix)
+        return Outline.Generic(rawPath.asComposePath())
     }
 }
 
@@ -211,8 +213,11 @@ fun <T> SonoraTrackTransition(
                                 alpha = 1f - p * 0.4f
                             }
                             TrackTransitionId.DISSOLVE, TrackTransitionId.RANDOM -> {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && outgoingShader != null) {
-                                    outgoingShader.setFloatUniform("uSize", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    outgoingShader != null &&
+                                    size.width > 1f && size.height > 1f
+                                ) {
+                                    outgoingShader.setFloatUniform("uSize", size.width, size.height)
                                     outgoingShader.setFloatUniform("uProgress", p)
                                     outgoingShader.setFloatUniform("uIncoming", 0f)
                                     renderEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(outgoingShader, "content").asComposeRenderEffect()
@@ -284,8 +289,11 @@ fun <T> SonoraTrackTransition(
                         alpha = 0.6f + 0.4f * p
                     }
                     TrackTransitionId.DISSOLVE, TrackTransitionId.RANDOM -> {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && incomingShader != null) {
-                            incomingShader.setFloatUniform("uSize", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            incomingShader != null &&
+                            size.width > 1f && size.height > 1f
+                        ) {
+                            incomingShader.setFloatUniform("uSize", size.width, size.height)
                             incomingShader.setFloatUniform("uProgress", p)
                             incomingShader.setFloatUniform("uIncoming", 1f)
                             renderEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(incomingShader, "content").asComposeRenderEffect()

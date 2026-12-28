@@ -83,12 +83,20 @@ import com.example.core.library.sorting.SonoraSorter
 import com.example.core.library.sorting.SortField
 import com.example.core.library.sorting.SortListKeys
 import com.example.core.library.sorting.subtitleLine
+import com.example.core.library.tags.ArtistIndex
+import com.example.core.library.tags.MultiValueSplitter
+import com.example.core.ui.AddToPlaylistSheet
+import com.example.core.ui.ConfirmRemoveSongsDialog
 import com.example.core.ui.SonoraArtwork
 import com.example.core.ui.SonoraEmptyState
 import com.example.core.ui.SonoraFastScroller
+import com.example.core.ui.SonoraSelectionActionBar
 import com.example.core.ui.SonoraSortPill
 import com.example.core.ui.SonoraTrackRow
 import com.example.core.ui.formatDuration
+import com.example.core.ui.shareTracks
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.BackHandler
 import com.example.ui.SonoraViewModel
 import dev.chrisbanes.haze.hazeSource
 import sh.calvin.reorderable.ReorderableItem
@@ -109,6 +117,7 @@ private sealed interface LibraryDetail {
  * - Universal Haze-blurred Sort Pill remembered per list
  * - Immediate rendering while scrolling (zero isScrollInProgress gating, zero stagger delays)
  * - Unique composite keys + contentType + draggable fast scroller with letter bubble
+ * - Long-press multi-select + floating action bar across Songs, Liked, Playlists & details
  */
 @Composable
 fun LibraryScreen(
@@ -133,12 +142,22 @@ fun LibraryScreen(
     onOpenSmartBuilder: () -> Unit,
     onOpenTagEditor: (List<TrackEntity>) -> Unit,
     onOpenFolders: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    artistIndex: ArtistIndex = ArtistIndex.Empty,
+    onOpenArtistPage: ((String) -> Unit)? = null,
+    onOpenAlbumPage: ((String) -> Unit)? = null,
+    onOpenGenrePage: ((String) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val hazeState = LocalSonoraHazeState.current
     val listState = rememberLazyListState()
     var activeDetail by remember { mutableStateOf<LibraryDetail?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var selectedTrackIds by remember(activeTab) { mutableStateOf<Set<Long>>(emptySet()) }
+    var showAddToPlaylistSheet by remember { mutableStateOf(false) }
+    var showConfirmUnlike by remember { mutableStateOf(false) }
+    val isSelectionMode = selectedTrackIds.isNotEmpty()
+    BackHandler(enabled = isSelectionMode) { selectedTrackIds = emptySet() }
 
     val sortListKey = when (activeTab) {
         NavTab.SONGS -> SortListKeys.SONGS
@@ -330,13 +349,25 @@ fun LibraryScreen(
                                     key = { idx, t -> "song_${t.id}_$idx" },
                                     contentType = { _, _ -> "track_row" }
                                 ) { idx, track ->
+                                    val selected = track.id in selectedTrackIds
                                     SonoraTrackRow(
                                         track = track,
                                         index = idx,
                                         count = sortedTracks.size,
                                         isPlaying = track.id == currentTrackId,
                                         isFavorite = track.fingerprint in favoriteFps,
-                                        onClick = { onPlayFromList(sortedTracks, idx) },
+                                        isSelectionMode = isSelectionMode,
+                                        isSelected = selected,
+                                        onClick = {
+                                            if (isSelectionMode) {
+                                                selectedTrackIds = if (selected) selectedTrackIds - track.id else selectedTrackIds + track.id
+                                            } else {
+                                                onPlayFromList(sortedTracks, idx)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selectedTrackIds = if (selected) selectedTrackIds - track.id else selectedTrackIds + track.id
+                                        },
                                         onPlayNext = { onPlayNext(track) },
                                         onAddToQueue = { onAddToQueue(track) },
                                         onEditTags = { onOpenTagEditor(listOf(track)) },
@@ -352,13 +383,25 @@ fun LibraryScreen(
                                     key = { idx, t -> "liked_${t.id}_$idx" },
                                     contentType = { _, _ -> "track_row" }
                                 ) { idx, track ->
+                                    val selected = track.id in selectedTrackIds
                                     SonoraTrackRow(
                                         track = track,
                                         index = idx,
                                         count = sortedLiked.size,
                                         isPlaying = track.id == currentTrackId,
                                         isFavorite = true,
-                                        onClick = { onPlayFromList(sortedLiked, idx) },
+                                        isSelectionMode = isSelectionMode,
+                                        isSelected = selected,
+                                        onClick = {
+                                            if (isSelectionMode) {
+                                                selectedTrackIds = if (selected) selectedTrackIds - track.id else selectedTrackIds + track.id
+                                            } else {
+                                                onPlayFromList(sortedLiked, idx)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selectedTrackIds = if (selected) selectedTrackIds - track.id else selectedTrackIds + track.id
+                                        },
                                         onPlayNext = { onPlayNext(track) },
                                         onAddToQueue = { onAddToQueue(track) },
                                         onEditTags = { onOpenTagEditor(listOf(track)) },
@@ -392,7 +435,13 @@ fun LibraryScreen(
                                                 modifier = Modifier.size(56.dp)
                                             )
                                         },
-                                        onClick = { activeDetail = LibraryDetail.Album(album) }
+                                        onClick = {
+                                            if (onOpenAlbumPage != null && album.album.isNotBlank()) {
+                                                onOpenAlbumPage(album.album)
+                                            } else {
+                                                activeDetail = LibraryDetail.Album(album)
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -404,15 +453,34 @@ fun LibraryScreen(
                                 ) { idx, artist ->
                                     val cleanName = artist.name.takeIf { it.isNotBlank() && !it.all(Char::isDigit) }
                                         ?: "Unknown artist"
+                                    val indexedEntry = artistIndex.lookup(cleanName, settings.multiValueConfig)
+                                    val artTrack = indexedEntry?.latestArtTrack
+                                    val displayTrackCount = indexedEntry?.trackCount ?: artist.trackCount
+                                    val displayAlbumCount = indexedEntry?.albumCount ?: artist.albumCount
                                     GroupRowCard(
                                         title = cleanName,
-                                        subtitle = "${artist.albumCount} albums • ${artist.trackCount} tracks",
+                                        subtitle = "$displayAlbumCount ${if (displayAlbumCount == 1) "album" else "albums"} • $displayTrackCount ${if (displayTrackCount == 1) "track" else "tracks"}",
                                         index = idx,
                                         count = sortedArtists.size,
                                         leading = {
-                                            IconBadge(Icons.Rounded.Person)
+                                            SonoraArtwork(
+                                                contentUri = artTrack?.contentUri,
+                                                filePath = artTrack?.filePath,
+                                                albumId = artTrack?.albumId,
+                                                contentDescription = cleanName,
+                                                shape = SonoraExpressiveShapes.Cookie7Shape,
+                                                iconSize = 24.dp,
+                                                maxDecodePx = 168,
+                                                modifier = Modifier.size(56.dp)
+                                            )
                                         },
-                                        onClick = { activeDetail = LibraryDetail.Artist(artist) }
+                                        onClick = {
+                                            if (onOpenArtistPage != null) {
+                                                onOpenArtistPage(cleanName)
+                                            } else {
+                                                activeDetail = LibraryDetail.Artist(artist)
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -428,7 +496,13 @@ fun LibraryScreen(
                                         index = idx,
                                         count = sortedGenres.size,
                                         leading = { IconBadge(Icons.Rounded.Category) },
-                                        onClick = { activeDetail = LibraryDetail.Genre(genre) }
+                                        onClick = {
+                                            if (onOpenGenrePage != null && genre.name.isNotBlank()) {
+                                                onOpenGenrePage(genre.name)
+                                            } else {
+                                                activeDetail = LibraryDetail.Genre(genre)
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -572,6 +646,86 @@ fun LibraryScreen(
                 }
             }
         }
+
+        // Floating multi-select action bar for Songs & Liked tabs
+        val selectableList = if (activeTab == NavTab.LIKED) sortedLiked else sortedTracks
+        val selectedTracks = remember(selectedTrackIds, selectableList) {
+            selectableList.filter { it.id in selectedTrackIds }
+        }
+        val allFavSelected = selectedTracks.isNotEmpty() && selectedTracks.all { it.fingerprint in favoriteFps }
+        SonoraSelectionActionBar(
+            selectedCount = selectedTracks.size,
+            totalCount = selectableList.size,
+            onClear = { selectedTrackIds = emptySet() },
+            onSelectAll = { selectedTrackIds = selectableList.mapTo(HashSet()) { it.id } },
+            onPlayNow = {
+                if (selectedTracks.isNotEmpty()) {
+                    onPlayFromList(selectedTracks, 0)
+                    selectedTrackIds = emptySet()
+                }
+            },
+            onPlayNext = {
+                viewModel.playNextBatch(selectedTracks)
+                selectedTrackIds = emptySet()
+            },
+            onAddToQueue = {
+                viewModel.addToQueueBatch(selectedTracks)
+                selectedTrackIds = emptySet()
+            },
+            onAddToPlaylist = { showAddToPlaylistSheet = true },
+            onToggleFavorite = {
+                viewModel.hub.setFavoriteBatch(selectedTracks.map { it.fingerprint }, !allFavSelected)
+                selectedTrackIds = emptySet()
+            },
+            favoriteLabel = if (allFavSelected) "Unfavorite" else "Favorite",
+            isAllFavorited = allFavSelected,
+            onEditTags = {
+                val chosen = selectedTracks
+                selectedTrackIds = emptySet()
+                onOpenTagEditor(chosen)
+            },
+            onShare = {
+                shareTracks(context, selectedTracks)
+                selectedTrackIds = emptySet()
+            },
+            onRemove = if (activeTab == NavTab.LIKED) { { showConfirmUnlike = true } } else null,
+            removeLabel = "Unlike",
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = (bottomPadding - 8.dp).coerceAtLeast(16.dp))
+        )
+    }
+
+    if (showAddToPlaylistSheet) {
+        val selectableList = if (activeTab == NavTab.LIKED) sortedLiked else sortedTracks
+        val chosen = selectableList.filter { it.id in selectedTrackIds }
+        AddToPlaylistSheet(
+            playlists = playlists,
+            songCount = chosen.size,
+            onPickPlaylist = { plId ->
+                viewModel.hub.addTracksToPlaylist(plId, chosen)
+                selectedTrackIds = emptySet()
+            },
+            onCreateAndAdd = { newName ->
+                viewModel.hub.createPlaylistAndAddTracks(newName, chosen)
+                selectedTrackIds = emptySet()
+            },
+            onDismiss = { showAddToPlaylistSheet = false }
+        )
+    }
+
+    if (showConfirmUnlike) {
+        val chosen = sortedLiked.filter { it.id in selectedTrackIds }
+        ConfirmRemoveSongsDialog(
+            title = "Remove from Liked?",
+            message = "Remove ${chosen.size} selected ${if (chosen.size == 1) "song" else "songs"} from Liked?",
+            confirmLabel = "Remove",
+            onConfirm = {
+                viewModel.hub.setFavoriteBatch(chosen.map { it.fingerprint }, false)
+                selectedTrackIds = emptySet()
+            },
+            onDismiss = { showConfirmUnlike = false }
+        )
     }
 
     if (showCreatePlaylistDialog) {
@@ -611,12 +765,16 @@ fun LibraryScreen(
         LibraryDetailModal(
             detail = detail,
             allTracks = tracks,
+            playlists = playlists,
+            favoriteFps = favoriteFps,
+            artistIndex = artistIndex,
             settings = settings,
             viewModel = viewModel,
             currentTrackId = currentTrackId,
             onPlayFromList = onPlayFromList,
             onPlayNext = onPlayNext,
             onAddToQueue = onAddToQueue,
+            onOpenTagEditor = onOpenTagEditor,
             onSetSort = onSetSort,
             onDismiss = { activeDetail = null }
         )
@@ -693,35 +851,52 @@ private fun GroupRowCard(
 private fun LibraryDetailModal(
     detail: LibraryDetail,
     allTracks: List<TrackEntity>,
+    playlists: List<PlaylistSummary>,
+    favoriteFps: Set<String>,
+    artistIndex: ArtistIndex,
     settings: SonoraSettings,
     viewModel: SonoraViewModel,
     currentTrackId: Long?,
     onPlayFromList: (List<TrackEntity>, Int) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
+    onOpenTagEditor: (List<TrackEntity>) -> Unit,
     onSetSort: (String, ListSortOption) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = LocalHapticFeedback.current
+    var selectedIds by remember(detail) { mutableStateOf<Set<Long>>(emptySet()) }
+    var showAddToPlaylist by remember { mutableStateOf(false) }
+    var showConfirmRemove by remember { mutableStateOf(false) }
+    val isSelectionMode = selectedIds.isNotEmpty()
 
     val (title, listKey, baseTracks, playlistId) = when (detail) {
         is LibraryDetail.Album -> DetailData(
             detail.summary.album.ifBlank { "Unknown album" },
             SortListKeys.album(detail.summary.album),
-            remember(allTracks, detail) { allTracks.filter { it.album == detail.summary.album } },
+            remember(allTracks, detail) { allTracks.filter { it.album.trim().equals(detail.summary.album.trim(), ignoreCase = true) } },
             null
         )
         is LibraryDetail.Artist -> DetailData(
             detail.summary.name.takeIf { it.isNotBlank() && !it.all(Char::isDigit) } ?: "Unknown artist",
             SortListKeys.artist(detail.summary.name),
-            remember(allTracks, detail) { allTracks.filter { it.artist == detail.summary.name || it.albumArtist == detail.summary.name } },
+            remember(artistIndex, detail, settings.multiValueConfig) {
+                artistIndex.lookup(detail.summary.name, settings.multiValueConfig)?.tracks.orEmpty()
+            },
             null
         )
         is LibraryDetail.Genre -> DetailData(
             detail.summary.name.ifBlank { "Unknown genre" },
             SortListKeys.genre(detail.summary.name),
-            remember(allTracks, detail) { allTracks.filter { it.genre == detail.summary.name } },
+            remember(allTracks, detail, settings.multiValueConfig) {
+                val needle = detail.summary.name.trim().lowercase()
+                allTracks.filter { t ->
+                    MultiValueSplitter.split(t.genre, settings.multiValueConfig).any { it.lowercase() == needle } ||
+                        t.genre.trim().lowercase() == needle
+                }
+            },
             null
         )
         is LibraryDetail.Folder -> DetailData(
@@ -861,19 +1036,111 @@ private fun LibraryDetailModal(
                             }
                         }
                     } else {
+                        val isSel = track.id in selectedIds
                         SonoraTrackRow(
                             track = track,
                             index = idx,
                             count = displayTracks.size,
                             isPlaying = track.id == currentTrackId,
-                            onClick = { onPlayFromList(displayTracks, idx) },
+                            isFavorite = track.fingerprint in favoriteFps,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSel,
+                            onClick = {
+                                if (isSelectionMode) {
+                                    selectedIds = if (isSel) selectedIds - track.id else selectedIds + track.id
+                                } else {
+                                    onPlayFromList(displayTracks, idx)
+                                }
+                            },
+                            onLongClick = {
+                                selectedIds = if (isSel) selectedIds - track.id else selectedIds + track.id
+                            },
                             onPlayNext = { onPlayNext(track) },
-                            onAddToQueue = { onAddToQueue(track) }
+                            onAddToQueue = { onAddToQueue(track) },
+                            onEditTags = { onDismiss(); onOpenTagEditor(listOf(track)) },
+                            onToggleFavorite = {
+                                viewModel.hub.setFavorite(track.fingerprint, track.fingerprint !in favoriteFps)
+                            }
                         )
                     }
                 }
             }
+
+            // Floating multi-select bar inside playlist/system/album/folder detail sheets
+            val chosen = remember(selectedIds, displayTracks) { displayTracks.filter { it.id in selectedIds } }
+            val allFav = chosen.isNotEmpty() && chosen.all { it.fingerprint in favoriteFps }
+            SonoraSelectionActionBar(
+                selectedCount = chosen.size,
+                totalCount = displayTracks.size,
+                onClear = { selectedIds = emptySet() },
+                onSelectAll = { selectedIds = displayTracks.mapTo(HashSet()) { it.id } },
+                onPlayNow = {
+                    if (chosen.isNotEmpty()) {
+                        onPlayFromList(chosen, 0)
+                        selectedIds = emptySet()
+                    }
+                },
+                onPlayNext = {
+                    viewModel.playNextBatch(chosen)
+                    selectedIds = emptySet()
+                },
+                onAddToQueue = {
+                    viewModel.addToQueueBatch(chosen)
+                    selectedIds = emptySet()
+                },
+                onAddToPlaylist = { showAddToPlaylist = true },
+                onToggleFavorite = {
+                    viewModel.hub.setFavoriteBatch(chosen.map { it.fingerprint }, !allFav)
+                    selectedIds = emptySet()
+                },
+                favoriteLabel = if (allFav) "Unfavorite" else "Favorite",
+                isAllFavorited = allFav,
+                onEditTags = {
+                    val list = chosen
+                    selectedIds = emptySet()
+                    onDismiss()
+                    onOpenTagEditor(list)
+                },
+                onShare = {
+                    shareTracks(context, chosen)
+                    selectedIds = emptySet()
+                },
+                onRemove = if (playlistId != null) { { showConfirmRemove = true } } else null,
+                removeLabel = "Remove",
+                modifier = Modifier.padding(top = 10.dp)
+            )
         }
+    }
+
+    if (showAddToPlaylist) {
+        val chosen = displayTracks.filter { it.id in selectedIds }
+        AddToPlaylistSheet(
+            playlists = playlists,
+            songCount = chosen.size,
+            onPickPlaylist = { plId ->
+                viewModel.hub.addTracksToPlaylist(plId, chosen)
+                selectedIds = emptySet()
+            },
+            onCreateAndAdd = { newName ->
+                viewModel.hub.createPlaylistAndAddTracks(newName, chosen)
+                selectedIds = emptySet()
+            },
+            onDismiss = { showAddToPlaylist = false }
+        )
+    }
+
+    if (showConfirmRemove && playlistId != null) {
+        val chosen = displayTracks.filter { it.id in selectedIds }
+        ConfirmRemoveSongsDialog(
+            title = "Remove from $title?",
+            message = "Remove ${chosen.size} selected ${if (chosen.size == 1) "song" else "songs"} from this playlist?",
+            confirmLabel = "Remove",
+            onConfirm = {
+                viewModel.hub.removeTracksFromPlaylist(playlistId, chosen.map { it.fingerprint })
+                selectedIds = emptySet()
+            },
+            onDismiss = { showConfirmRemove = false }
+        )
     }
 }
 

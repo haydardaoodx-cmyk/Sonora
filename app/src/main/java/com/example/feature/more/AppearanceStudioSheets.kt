@@ -267,6 +267,7 @@ fun GlassStudioSheet(
                             shape = RoundedCornerShape(28.dp),
                             config = current.copy(style = style),
                             tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            allowLens = false,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(152.dp)
@@ -831,6 +832,7 @@ fun AmbientEffectsStudioSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val activeEffects = config.effectiveAmbientEffects
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
@@ -838,35 +840,40 @@ fun AmbientEffectsStudioSheet(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Ambient effects (14)", style = MaterialTheme.typography.headlineSmall)
-                    Text("Auto-pauses off screen, in battery saver, or with animations off.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Ambient effects (up to 3)", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "Stack up to 3 effects across Home, Library & Now Playing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Switch(checked = enabled, onCheckedChange = onToggleEnabled)
             }
 
-            // Live preview box showing selected effect with live density & speed
+            // Live preview box showing all active stacked effects with live density & speed
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.fillMaxWidth().height(150.dp)
+                modifier = Modifier.fillMaxWidth().height(156.dp)
             ) {
                 Box(Modifier.fillMaxSize()) {
                     SonoraAmbientParticles(
                         enabled = true,
                         isPreview = true,
-                        effectOverride = config.ambientEffect,
+                        effectsOverride = activeEffects,
                         densityOverride = config.ambientDensity,
                         speedOverride = config.ambientSpeed,
                         edgeFractions = floatArrayOf(0.86f)
                     )
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
                         modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
                     ) {
                         Text(
-                            "${config.ambientEffect.label} · ${config.ambientEffect.subtitle}",
+                            "${activeEffects.size}/3 active · ${activeEffects.joinToString(" + ") { it.label }}",
                             style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -878,12 +885,30 @@ fun AmbientEffectsStudioSheet(
             Text("Speed: ${String.format("%.2f", config.ambientSpeed)}×", style = MaterialTheme.typography.labelLarge)
             Slider(config.ambientSpeed, { v -> onUpdate { it.copy(ambientSpeed = v) } }, valueRange = 0.2f..2.0f)
 
-            Text("Effect style", style = MaterialTheme.typography.titleSmall)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Select up to 3 effects", style = MaterialTheme.typography.titleSmall)
+                Text("${activeEffects.size} / 3", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 AmbientEffectId.entries.forEach { eff ->
+                    val isSelected = eff in activeEffects
                     FilterChip(
-                        selected = config.ambientEffect == eff,
-                        onClick = { onUpdate { it.copy(ambientEffect = eff) } },
+                        selected = isSelected,
+                        onClick = {
+                            onUpdate { cur ->
+                                val currentList = cur.effectiveAmbientEffects.toMutableList()
+                                if (eff in currentList) {
+                                    if (currentList.size > 1) currentList.remove(eff)
+                                } else {
+                                    if (currentList.size >= 3) currentList.removeAt(0)
+                                    currentList.add(eff)
+                                }
+                                cur.copy(
+                                    ambientEffect = currentList.first(),
+                                    activeAmbientEffects = currentList
+                                )
+                            }
+                        },
                         label = { Text(eff.label) }
                     )
                 }

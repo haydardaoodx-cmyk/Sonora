@@ -446,9 +446,13 @@ data class ThemeConfig(
     val backgroundSpeed: Float = 0.55f,
     val trackTransition: TrackTransitionId = TrackTransitionId.SLIDE,
     val ambientEffect: AmbientEffectId = AmbientEffectId.PARTICLES,
+    val activeAmbientEffects: List<AmbientEffectId> = listOf(AmbientEffectId.PARTICLES),
     val ambientDensity: Float = 1.0f,
     val ambientSpeed: Float = 1.0f
 ) {
+    val effectiveAmbientEffects: List<AmbientEffectId>
+        get() = activeAmbientEffects.distinct().take(3).ifEmpty { listOf(ambientEffect) }
+
     fun toJson(): String = JSONObject().apply {
         put("themeMode", themeMode.id)
         put("paletteChoice", paletteChoice.id)
@@ -461,7 +465,8 @@ data class ThemeConfig(
         put("backgroundIntensity", backgroundIntensity.toDouble())
         put("backgroundSpeed", backgroundSpeed.toDouble())
         put("trackTransition", trackTransition.id)
-        put("ambientEffect", ambientEffect.id)
+        put("ambientEffect", effectiveAmbientEffects.first().id)
+        put("activeAmbientEffects", org.json.JSONArray(effectiveAmbientEffects.map { it.id }))
         put("ambientDensity", ambientDensity.toDouble())
         put("ambientSpeed", ambientSpeed.toDouble())
     }.toString()
@@ -469,6 +474,16 @@ data class ThemeConfig(
     companion object {
         fun fromJson(json: String): ThemeConfig {
             val obj = runCatching { JSONObject(json) }.getOrNull() ?: return ThemeConfig()
+            val single = AmbientEffectId.fromId(obj.optString("ambientEffect", AmbientEffectId.PARTICLES.id))
+            val multiArr = obj.optJSONArray("activeAmbientEffects")
+            val multi = if (multiArr != null && multiArr.length() > 0) {
+                (0 until multiArr.length())
+                    .map { AmbientEffectId.fromId(multiArr.optString(it)) }
+                    .distinct()
+                    .take(3)
+            } else {
+                listOf(single)
+            }
             return ThemeConfig(
                 themeMode = ThemeMode.fromId(obj.optString("themeMode", ThemeMode.SYSTEM.id)),
                 paletteChoice = VibrantPaletteChoice.fromId(obj.optString("paletteChoice", VibrantPaletteChoice.VIBRANT.id)),
@@ -481,7 +496,8 @@ data class ThemeConfig(
                 backgroundIntensity = obj.optDouble("backgroundIntensity", 0.72).toFloat().coerceIn(0f, 1f),
                 backgroundSpeed = obj.optDouble("backgroundSpeed", 0.55).toFloat().coerceIn(0.1f, 2f),
                 trackTransition = TrackTransitionId.fromId(obj.optString("trackTransition", TrackTransitionId.SLIDE.id)),
-                ambientEffect = AmbientEffectId.fromId(obj.optString("ambientEffect", AmbientEffectId.PARTICLES.id)),
+                ambientEffect = multi.firstOrNull() ?: single,
+                activeAmbientEffects = multi,
                 ambientDensity = obj.optDouble("ambientDensity", 1.0).toFloat().coerceIn(0.2f, 2f),
                 ambientSpeed = obj.optDouble("ambientSpeed", 1.0).toFloat().coerceIn(0.2f, 2f)
             )

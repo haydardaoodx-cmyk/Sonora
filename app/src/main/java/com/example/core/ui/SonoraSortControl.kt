@@ -124,21 +124,30 @@ fun SonoraSortPill(
                 onDismissRequest = { expanded = false },
                 properties = PopupProperties(focusable = true)
             ) {
+                val cs = MaterialTheme.colorScheme
+                var popupVisible by remember { mutableStateOf(false) }
+                androidx.compose.runtime.LaunchedEffect(Unit) { popupVisible = true }
                 AnimatedVisibility(
-                    visible = true,
+                    visible = popupVisible,
                     enter = fadeIn() + scaleIn(
-                        initialScale = 0.72f,
+                        initialScale = 0.80f,
                         transformOrigin = TransformOrigin(0.92f, 0f),
                         animationSpec = motion.expressiveSpring()
                     ),
                     exit = fadeOut() + scaleOut(
-                        targetScale = 0.8f,
+                        targetScale = 0.86f,
                         transformOrigin = TransformOrigin(0.92f, 0f)
                     )
                 ) {
-                    GlassSurface(
+                    Surface(
                         shape = RoundedCornerShape(28.dp),
-                        tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = cs.surfaceContainerHigh,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            cs.outlineVariant.copy(alpha = 0.45f)
+                        ),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
                         modifier = Modifier.width(268.dp)
                     ) {
                         Column(
@@ -152,7 +161,7 @@ fun SonoraSortPill(
                             )
                             Surface(
                                 shape = RoundedCornerShape(22.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
+                                color = cs.primaryContainer,
                                 onClick = {
                                     onSelectOption(currentOption.copy(ascending = !currentOption.ascending))
                                 },
@@ -169,24 +178,24 @@ fun SonoraSortPill(
                                         Text(
                                             text = "Order",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                                            color = cs.onPrimaryContainer.copy(alpha = 0.78f)
                                         )
                                         Text(
                                             text = if (currentOption.ascending) "Ascending" else "Descending",
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            color = cs.onPrimaryContainer
                                         )
                                     }
                                     Surface(
                                         shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = cs.primary,
                                         modifier = Modifier.size(40.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Rounded.ArrowUpward,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                tint = cs.onPrimary,
                                                 modifier = Modifier
                                                     .size(22.dp)
                                                     .graphicsLayer { rotationZ = dirArrowRot }
@@ -202,8 +211,8 @@ fun SonoraSortPill(
                                 val selected = field == currentOption.field
                                 Surface(
                                     shape = segmentedCardShape(idx, availableFields.size, outerCorner = 20.dp, innerCorner = 8.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f),
+                                    color = if (selected) cs.secondaryContainer
+                                    else cs.surfaceContainer,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
@@ -222,15 +231,15 @@ fun SonoraSortPill(
                                         Icon(
                                             imageVector = field.icon(),
                                             contentDescription = null,
-                                            tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = if (selected) cs.onSecondaryContainer
+                                            else cs.onSurfaceVariant,
                                             modifier = Modifier.size(20.dp)
                                         )
                                         Text(
                                             text = field.label,
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                                            else MaterialTheme.colorScheme.onSurface,
+                                            color = if (selected) cs.onSecondaryContainer
+                                            else cs.onSurface,
                                             modifier = Modifier.weight(1f)
                                         )
                                         RadioButton(

@@ -276,6 +276,12 @@ fun SonoraPlayerOverlay(
         )
 
         val containerCornerShape = remember { RoundedCornerShape(28.dp) }
+        val isMostlyExpanded by remember {
+            derivedStateOf { progressProvider() > 0.72f }
+        }
+        val miniVisible by remember {
+            derivedStateOf { progressProvider() < 0.45f }
+        }
 
         // ONE continuous container whose bounds, margins, and corner radius interpolate in layout/draw phases!
         Box(
@@ -300,9 +306,16 @@ fun SonoraPlayerOverlay(
                     shape = RoundedCornerShape(corner)
                     clip = true
                 }
-                .sonoraGlass(
-                    shape = containerCornerShape,
-                    tintColor = cs.surfaceContainerHigh
+                .then(
+                    if (!isMostlyExpanded) {
+                        Modifier.sonoraGlass(
+                            shape = containerCornerShape,
+                            tintColor = cs.surfaceContainerHigh,
+                            allowLens = false
+                        )
+                    } else {
+                        Modifier.background(cs.surface)
+                    }
                 )
                 .drawBehind {
                     // Blend smoothly into full Now Playing surface as it expands.
@@ -336,9 +349,6 @@ fun SonoraPlayerOverlay(
                         isPlaying = playback.isPlaying,
                         active = bgAnimActive
                     )
-                    if (particlesEnabled && config.backgroundStyle != BackgroundStyleId.CONSTELLATION) {
-                        SonoraAmbientParticles(enabled = bgAnimActive, dotCount = 14)
-                    }
                 }
             }
 
@@ -395,98 +405,114 @@ fun SonoraPlayerOverlay(
                             translationY = (1f - a) * 36f
                         }
                 )
-            }
 
-            // Collapsed Mini Player chrome (always laid out cleanly in the same container, faded in graphicsLayer)
-            val progressFrac by animateFloatAsState(
-                targetValue = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f),
-                animationSpec = tween(180),
-                label = "mini_prog"
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(miniHeightDp)
-                    .graphicsLayer {
-                        val p = progressProvider()
-                        alpha = (1f - p * 2.4f).coerceIn(0f, 1f)
-                        translationY = -p * 18f
-                    }
-                    .clickable(enabled = miniInteractive, onClick = expand)
-                    .testTag("mini_player_bar")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(start = 10.dp, end = 10.dp, bottom = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    SonoraArtwork(
-                        contentUri = currentItem.contentUri,
-                        filePath = currentItem.filePath,
-                        albumId = currentItem.albumId,
-                        contentDescription = currentItem.title,
-                        shape = miniArtShape,
-                        iconSize = 20.dp,
-                        maxDecodePx = 180,
-                        modifier = Modifier.size(50.dp)
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        Text(
-                            text = currentItem.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = cs.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = currentItem.artist.ifBlank { "Unknown artist" },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    val miniPlayInteraction = remember { MutableInteractionSource() }
-                    Surface(
-                        shape = CircleShape,
-                        color = cs.primary,
-                        onClick = onTogglePlayPause,
-                        interactionSource = miniPlayInteraction,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .squishyPress(miniPlayInteraction)
-                            .testTag("mini_play_pause_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                                tint = cs.onPrimary,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Crisp attached progress line along the bottom edge of the mini player
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(cs.onSurface.copy(alpha = 0.08f))
-                ) {
+                // Ambient effects rendered ABOVE opaque Now Playing design backdrops (non-interactive!)
+                if (particlesEnabled && config.backgroundStyle != BackgroundStyleId.CONSTELLATION) {
                     Box(
                         modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(progressFrac)
-                            .background(Brush.horizontalGradient(listOf(cs.primary, cs.tertiary)))
-                    )
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = ((progressProvider() - 0.35f) / 0.55f).coerceIn(0f, 1f) * 0.85f
+                            }
+                    ) {
+                        SonoraAmbientParticles(enabled = bgAnimActive, dotCount = 16)
+                    }
+                }
+            }
+
+            // Collapsed Mini Player chrome — ONLY composed when visible so it NEVER steals Now Playing taps!
+            if (miniVisible) {
+                val progressFrac by animateFloatAsState(
+                    targetValue = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f),
+                    animationSpec = tween(180),
+                    label = "mini_prog"
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(miniHeightDp)
+                        .graphicsLayer {
+                            val p = progressProvider()
+                            alpha = (1f - p * 2.4f).coerceIn(0f, 1f)
+                            translationY = -p * 18f
+                        }
+                        .clickable(enabled = miniInteractive, onClick = expand)
+                        .testTag("mini_player_bar")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 10.dp, end = 10.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SonoraArtwork(
+                            contentUri = currentItem.contentUri,
+                            filePath = currentItem.filePath,
+                            albumId = currentItem.albumId,
+                            contentDescription = currentItem.title,
+                            shape = miniArtShape,
+                            iconSize = 20.dp,
+                            maxDecodePx = 180,
+                            modifier = Modifier.size(50.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = currentItem.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = currentItem.artist.ifBlank { "Unknown artist" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        val miniPlayInteraction = remember { MutableInteractionSource() }
+                        Surface(
+                            shape = CircleShape,
+                            color = cs.primary,
+                            enabled = miniInteractive,
+                            onClick = onTogglePlayPause,
+                            interactionSource = miniPlayInteraction,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .squishyPress(miniPlayInteraction)
+                                .testTag("mini_play_pause_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                                    tint = cs.onPrimary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Crisp attached progress line along the bottom edge of the mini player
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(cs.onSurface.copy(alpha = 0.08f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(progressFrac)
+                                .background(Brush.horizontalGradient(listOf(cs.primary, cs.tertiary)))
+                        )
+                    }
                 }
             }
         }
