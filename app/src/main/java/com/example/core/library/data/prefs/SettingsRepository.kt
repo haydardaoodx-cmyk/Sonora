@@ -117,7 +117,14 @@ data class AudioPreferences(
     val speed: Float = 1.0f,
     val pitchSemitones: Float = 0.0f,
     val linkSpeedAndPitch: Boolean = false,
-    val dspStateJson: String = ""
+    val dspStateJson: String = "",
+    val transitionMode: String = "gapless", // "gapless", "crossfade", "dj_filter", "fade_only"
+    val fadeOnPlayPauseSeek: Boolean = true,
+    val fadeDurationMs: Int = 350,
+    val sleepFadeSec: Int = 15,
+    val listenThresholdMode: String = "either", // "either", "seconds", "percent"
+    val listenThresholdSeconds: Int = 30,
+    val listenThresholdPercent: Int = 50
 )
 
 data class CompanionPreferences(
@@ -212,6 +219,13 @@ class SettingsRepository(private val context: Context) {
         val PITCH_SEMI = floatPreferencesKey("audio_pitch_semi")
         val LINK_SPEED_PITCH = booleanPreferencesKey("audio_link_speed_pitch")
         val DSP_STATE_JSON = stringPreferencesKey("audio_dsp_state_json")
+        val TRANSITION_MODE = stringPreferencesKey("audio_transition_mode")
+        val FADE_ON_PLAY_PAUSE_SEEK = booleanPreferencesKey("audio_fade_on_play_pause_seek")
+        val FADE_DURATION_MS = intPreferencesKey("audio_fade_duration_ms")
+        val SLEEP_FADE_SEC = intPreferencesKey("audio_sleep_fade_sec")
+        val LISTEN_THRESHOLD_MODE = stringPreferencesKey("listen_threshold_mode")
+        val LISTEN_THRESHOLD_SECONDS = intPreferencesKey("listen_threshold_seconds")
+        val LISTEN_THRESHOLD_PERCENT = intPreferencesKey("listen_threshold_percent")
 
         // Legacy view keys preserved for seamless upgrades
         val LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
@@ -305,7 +319,14 @@ class SettingsRepository(private val context: Context) {
         speed = prefs[Keys.SPEED] ?: 1.0f,
         pitchSemitones = prefs[Keys.PITCH_SEMI] ?: 0.0f,
         linkSpeedAndPitch = prefs[Keys.LINK_SPEED_PITCH] ?: false,
-        dspStateJson = prefs[Keys.DSP_STATE_JSON] ?: ""
+        dspStateJson = prefs[Keys.DSP_STATE_JSON] ?: "",
+        transitionMode = prefs[Keys.TRANSITION_MODE] ?: if ((prefs[Keys.CROSSFADE_MS] ?: 0) > 0) "crossfade" else "gapless",
+        fadeOnPlayPauseSeek = prefs[Keys.FADE_ON_PLAY_PAUSE_SEEK] ?: true,
+        fadeDurationMs = (prefs[Keys.FADE_DURATION_MS] ?: 350).coerceIn(100, 2000),
+        sleepFadeSec = (prefs[Keys.SLEEP_FADE_SEC] ?: 15).coerceIn(5, 60),
+        listenThresholdMode = prefs[Keys.LISTEN_THRESHOLD_MODE] ?: "either",
+        listenThresholdSeconds = (prefs[Keys.LISTEN_THRESHOLD_SECONDS] ?: 30).coerceIn(5, 300),
+        listenThresholdPercent = (prefs[Keys.LISTEN_THRESHOLD_PERCENT] ?: 50).coerceIn(10, 100)
     )
 
     private fun readCompanionPreferences(prefs: Preferences): CompanionPreferences = CompanionPreferences(
@@ -380,6 +401,13 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.PITCH_SEMI] = updated.pitchSemitones
             prefs[Keys.LINK_SPEED_PITCH] = updated.linkSpeedAndPitch
             prefs[Keys.DSP_STATE_JSON] = updated.dspStateJson
+            prefs[Keys.TRANSITION_MODE] = updated.transitionMode
+            prefs[Keys.FADE_ON_PLAY_PAUSE_SEEK] = updated.fadeOnPlayPauseSeek
+            prefs[Keys.FADE_DURATION_MS] = updated.fadeDurationMs.coerceIn(100, 2000)
+            prefs[Keys.SLEEP_FADE_SEC] = updated.sleepFadeSec.coerceIn(5, 60)
+            prefs[Keys.LISTEN_THRESHOLD_MODE] = updated.listenThresholdMode
+            prefs[Keys.LISTEN_THRESHOLD_SECONDS] = updated.listenThresholdSeconds.coerceIn(5, 300)
+            prefs[Keys.LISTEN_THRESHOLD_PERCENT] = updated.listenThresholdPercent.coerceIn(10, 100)
         }
     }
 

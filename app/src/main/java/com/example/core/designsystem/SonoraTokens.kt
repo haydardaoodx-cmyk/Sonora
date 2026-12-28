@@ -107,166 +107,174 @@ enum class FontPresetId(
 
 enum class ShapeChoice(val id: String, val label: String) {
     CIRCLE("circle", "Circle"),
-    SQUARE("square", "Square"),
-    SLANTED("slanted", "Slanted"),
-    ARCH("arch", "Arch"),
-    FAN("fan", "Fan"),
-    ARROW("arrow", "Arrow"),
-    SEMI_CIRCLE("semi_circle", "Semi-circle"),
-    OVAL("oval", "Oval"),
+    RECTANGLE("rectangle", "Rectangle"),
+    ROUNDED_SQUARE("rounded_square", "Rounded square"),
+    SQUIRCLE("squircle", "Squircle"),
     PILL("pill", "Pill"),
     TRIANGLE("triangle", "Triangle"),
     DIAMOND("diamond", "Diamond"),
-    CLAM_SHELL("clam_shell", "Clam shell"),
     PENTAGON("pentagon", "Pentagon"),
-    GEM("gem", "Gem"),
-    SUNNY("sunny", "Sunny"),
-    VERY_SUNNY("very_sunny", "Very sunny"),
-    COOKIE_4("cookie_4", "Cookie 4"),
-    COOKIE_6("cookie_6", "Cookie 6"),
-    COOKIE_7("cookie_7", "Cookie 7"),
-    COOKIE_9("cookie_9", "Cookie 9"),
-    COOKIE_12("cookie_12", "Cookie 12"),
-    CLOVER_4("clover_4", "Clover 4"),
-    CLOVER_8("clover_8", "Clover 8"),
+    HEXAGON("hexagon", "Hexagon"),
+    OCTAGON("octagon", "Octagon"),
+    STAR("star", "Star"),
     BURST("burst", "Burst"),
-    SOFT_BURST("soft_burst", "Soft burst"),
-    FLOWER("flower", "Flower"),
-    PUFFY("puffy", "Puffy"),
-    PUFFY_DIAMOND("puffy_diamond", "Puffy diamond"),
-    GHOSTISH("ghostish", "Ghostish"),
-    BUN("bun", "Bun"),
     HEART("heart", "Heart"),
-    SOFT_SQUARE("soft_square", "Soft square"),
-    SQUIRCLE("squircle", "Squircle");
+    ARCH("arch", "Arch"),
+    SEMICIRCLE("semicircle", "Semicircle"),
+    DROP("drop", "Drop"),
+    LEAF("leaf", "Leaf"),
+    TICKET("ticket", "Ticket"),
+    SLANTED_SQUARE("slanted_square", "Slanted square"),
+    COOKIE("cookie", "Cookie"),
+    CLOVER("clover", "Clover"),
+    FLOWER("flower", "Flower"),
+    GEM("gem", "Gem"),
+    SHIELD("shield", "Shield");
 
     companion object {
-        fun fromId(id: String?): ShapeChoice =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SQUIRCLE
+        fun fromId(id: String?): ShapeChoice = when (id?.lowercase()) {
+            "square", "soft_square" -> ROUNDED_SQUARE
+            "slanted" -> SLANTED_SQUARE
+            "semi_circle" -> SEMICIRCLE
+            "cookie_4", "cookie_6", "cookie_7", "cookie_9", "cookie_12" -> COOKIE
+            "clover_4", "clover_8" -> CLOVER
+            "soft_burst", "sunny", "very_sunny" -> BURST
+            "puffy", "bun", "fan", "oval", "arrow", "clam_shell", "ghostish", "puffy_diamond" -> FLOWER
+            else -> entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SQUIRCLE
+        }
     }
 }
 
-enum class ShapePresetId(val id: String, val label: String) {
-    COOKIE("cookie", "Cookie"),
-    CLOVER("clover", "Clover"),
-    SUNNY("sunny", "Sunny"),
-    PILL("pill", "Pill"),
-    SQUIRCLE("squircle", "Squircle"),
-    ARCH("arch", "Arch"),
-    GEM("gem", "Gem"),
-    FLOWER("flower", "Flower"),
-    SOFT_SQUARE("soft_square", "Soft square"),
-    CIRCLE("circle", "Circle"),
-    CUSTOM("custom", "Custom");
+enum class ShapePresetId(val id: String, val label: String, val subtitle: String) {
+    PLAYFUL_MIX("playful_mix", "Playful mix", "Circle art · Pill play · Star skip"),
+    EDITORIAL_SHARP("editorial_sharp", "Editorial", "Ticket art · Rect play · Diamond skip"),
+    BOTANICAL("botanical", "Botanical", "Leaf art · Drop play · Clover skip"),
+    RETRO_POP("retro_pop", "Retro pop", "Cookie art · Arch play · Burst skip"),
+    COSMIC("cosmic", "Cosmic", "Octagon art · Gem play · Star skip"),
+    BOLD_GEO("bold_geo", "Bold geo", "Hexagon art · Slanted play · Triangle skip"),
+    SOFT_ARC("soft_arc", "Soft arc", "Semicircle art · Pill play · Heart skip"),
+    ROYAL("royal", "Royal", "Shield art · Flower play · Pentagon skip"),
+    CLEAN_MODERN("clean_modern", "Clean modern", "Squircle art · Rounded play · Circle skip"),
+    CRYSTAL("crystal", "Crystal", "Diamond art · Ticket play · Gem skip"),
+    CUSTOM("custom", "Custom", "Pick a shape for every element");
 
     companion object {
-        fun fromId(id: String?): ShapePresetId =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: COOKIE
+        fun fromId(id: String?): ShapePresetId = when (id?.lowercase()) {
+            "cookie" -> RETRO_POP
+            "clover" -> BOTANICAL
+            "sunny" -> PLAYFUL_MIX
+            "pill" -> SOFT_ARC
+            "squircle", "soft_square", "circle" -> CLEAN_MODERN
+            "arch" -> SOFT_ARC
+            "gem" -> CRYSTAL
+            "flower" -> ROYAL
+            else -> entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: PLAYFUL_MIX
+        }
     }
 }
 
 @Immutable
 data class ElementShapeConfig(
-    val preset: ShapePresetId = ShapePresetId.COOKIE,
+    val preset: ShapePresetId = ShapePresetId.RETRO_POP,
     val listArt: ShapeChoice = ShapeChoice.SQUIRCLE,
-    val gridArt: ShapeChoice = ShapeChoice.SOFT_SQUARE,
-    val nowPlayingArt: ShapeChoice = ShapeChoice.COOKIE_9,
-    val playButton: ShapeChoice = ShapeChoice.COOKIE_7,
-    val skipButtons: ShapeChoice = ShapeChoice.PILL,
-    val miniPlayerArt: ShapeChoice = ShapeChoice.COOKIE_6,
-    val searchButton: ShapeChoice = ShapeChoice.CLOVER_4
+    val gridArt: ShapeChoice = ShapeChoice.ROUNDED_SQUARE,
+    val nowPlayingArt: ShapeChoice = ShapeChoice.COOKIE,
+    val playButton: ShapeChoice = ShapeChoice.PILL,
+    val skipButtons: ShapeChoice = ShapeChoice.COOKIE,
+    val miniPlayerArt: ShapeChoice = ShapeChoice.ROUNDED_SQUARE,
+    val searchButton: ShapeChoice = ShapeChoice.CLOVER
 ) {
     fun resolved(): ElementShapeConfig = when (preset) {
         ShapePresetId.CUSTOM -> this
-        ShapePresetId.COOKIE -> copy(
-            listArt = ShapeChoice.COOKIE_6,
-            gridArt = ShapeChoice.COOKIE_7,
-            nowPlayingArt = ShapeChoice.COOKIE_9,
-            playButton = ShapeChoice.COOKIE_7,
-            skipButtons = ShapeChoice.PILL,
-            miniPlayerArt = ShapeChoice.COOKIE_6,
-            searchButton = ShapeChoice.COOKIE_12
+        ShapePresetId.PLAYFUL_MIX -> copy(
+            listArt = ShapeChoice.CIRCLE,
+            gridArt = ShapeChoice.ROUNDED_SQUARE,
+            nowPlayingArt = ShapeChoice.CIRCLE,
+            playButton = ShapeChoice.ROUNDED_SQUARE,
+            skipButtons = ShapeChoice.STAR,
+            miniPlayerArt = ShapeChoice.DROP,
+            searchButton = ShapeChoice.FLOWER
         )
-        ShapePresetId.CLOVER -> copy(
-            listArt = ShapeChoice.CLOVER_4,
-            gridArt = ShapeChoice.CLOVER_4,
-            nowPlayingArt = ShapeChoice.CLOVER_8,
-            playButton = ShapeChoice.CLOVER_4,
-            skipButtons = ShapeChoice.SOFT_SQUARE,
-            miniPlayerArt = ShapeChoice.CLOVER_4,
-            searchButton = ShapeChoice.CLOVER_8
+        ShapePresetId.EDITORIAL_SHARP -> copy(
+            listArt = ShapeChoice.RECTANGLE,
+            gridArt = ShapeChoice.TICKET,
+            nowPlayingArt = ShapeChoice.TICKET,
+            playButton = ShapeChoice.RECTANGLE,
+            skipButtons = ShapeChoice.DIAMOND,
+            miniPlayerArt = ShapeChoice.SLANTED_SQUARE,
+            searchButton = ShapeChoice.HEXAGON
         )
-        ShapePresetId.SUNNY -> copy(
-            listArt = ShapeChoice.SOFT_BURST,
-            gridArt = ShapeChoice.SUNNY,
-            nowPlayingArt = ShapeChoice.VERY_SUNNY,
-            playButton = ShapeChoice.SUNNY,
-            skipButtons = ShapeChoice.PILL,
-            miniPlayerArt = ShapeChoice.SUNNY,
-            searchButton = ShapeChoice.SOFT_BURST
+        ShapePresetId.BOTANICAL -> copy(
+            listArt = ShapeChoice.LEAF,
+            gridArt = ShapeChoice.DROP,
+            nowPlayingArt = ShapeChoice.LEAF,
+            playButton = ShapeChoice.PILL,
+            skipButtons = ShapeChoice.CLOVER,
+            miniPlayerArt = ShapeChoice.ARCH,
+            searchButton = ShapeChoice.DROP
         )
-        ShapePresetId.PILL -> copy(
-            listArt = ShapeChoice.SOFT_SQUARE,
-            gridArt = ShapeChoice.SQUIRCLE,
-            nowPlayingArt = ShapeChoice.PILL,
+        ShapePresetId.RETRO_POP -> copy(
+            listArt = ShapeChoice.SQUIRCLE,
+            gridArt = ShapeChoice.COOKIE,
+            nowPlayingArt = ShapeChoice.COOKIE,
+            playButton = ShapeChoice.PILL,
+            skipButtons = ShapeChoice.BURST,
+            miniPlayerArt = ShapeChoice.COOKIE,
+            searchButton = ShapeChoice.SLANTED_SQUARE
+        )
+        ShapePresetId.COSMIC -> copy(
+            listArt = ShapeChoice.OCTAGON,
+            gridArt = ShapeChoice.STAR,
+            nowPlayingArt = ShapeChoice.OCTAGON,
+            playButton = ShapeChoice.GEM,
+            skipButtons = ShapeChoice.STAR,
+            miniPlayerArt = ShapeChoice.HEXAGON,
+            searchButton = ShapeChoice.BURST
+        )
+        ShapePresetId.BOLD_GEO -> copy(
+            listArt = ShapeChoice.HEXAGON,
+            gridArt = ShapeChoice.SLANTED_SQUARE,
+            nowPlayingArt = ShapeChoice.HEXAGON,
+            playButton = ShapeChoice.SLANTED_SQUARE,
+            skipButtons = ShapeChoice.TRIANGLE,
+            miniPlayerArt = ShapeChoice.PENTAGON,
+            searchButton = ShapeChoice.OCTAGON
+        )
+        ShapePresetId.SOFT_ARC -> copy(
+            listArt = ShapeChoice.ARCH,
+            gridArt = ShapeChoice.SEMICIRCLE,
+            nowPlayingArt = ShapeChoice.ARCH,
+            playButton = ShapeChoice.PILL,
+            skipButtons = ShapeChoice.HEART,
+            miniPlayerArt = ShapeChoice.SEMICIRCLE,
+            searchButton = ShapeChoice.CIRCLE
+        )
+        ShapePresetId.ROYAL -> copy(
+            listArt = ShapeChoice.SHIELD,
+            gridArt = ShapeChoice.FLOWER,
+            nowPlayingArt = ShapeChoice.SHIELD,
+            playButton = ShapeChoice.FLOWER,
+            skipButtons = ShapeChoice.PENTAGON,
+            miniPlayerArt = ShapeChoice.GEM,
+            searchButton = ShapeChoice.SHIELD
+        )
+        ShapePresetId.CLEAN_MODERN -> copy(
+            listArt = ShapeChoice.SQUIRCLE,
+            gridArt = ShapeChoice.ROUNDED_SQUARE,
+            nowPlayingArt = ShapeChoice.SQUIRCLE,
             playButton = ShapeChoice.PILL,
             skipButtons = ShapeChoice.CIRCLE,
-            miniPlayerArt = ShapeChoice.PILL,
-            searchButton = ShapeChoice.PILL
-        )
-        ShapePresetId.SQUIRCLE -> copy(
-            listArt = ShapeChoice.SQUIRCLE,
-            gridArt = ShapeChoice.SQUIRCLE,
-            nowPlayingArt = ShapeChoice.SQUIRCLE,
-            playButton = ShapeChoice.SQUIRCLE,
-            skipButtons = ShapeChoice.SOFT_SQUARE,
-            miniPlayerArt = ShapeChoice.SQUIRCLE,
+            miniPlayerArt = ShapeChoice.ROUNDED_SQUARE,
             searchButton = ShapeChoice.SQUIRCLE
         )
-        ShapePresetId.ARCH -> copy(
-            listArt = ShapeChoice.ARCH,
-            gridArt = ShapeChoice.ARCH,
-            nowPlayingArt = ShapeChoice.ARCH,
-            playButton = ShapeChoice.FAN,
-            skipButtons = ShapeChoice.SEMI_CIRCLE,
-            miniPlayerArt = ShapeChoice.ARCH,
-            searchButton = ShapeChoice.ARCH
-        )
-        ShapePresetId.GEM -> copy(
-            listArt = ShapeChoice.GEM,
-            gridArt = ShapeChoice.DIAMOND,
-            nowPlayingArt = ShapeChoice.GEM,
-            playButton = ShapeChoice.PENTAGON,
-            skipButtons = ShapeChoice.SLANTED,
-            miniPlayerArt = ShapeChoice.GEM,
-            searchButton = ShapeChoice.PUFFY_DIAMOND
-        )
-        ShapePresetId.FLOWER -> copy(
-            listArt = ShapeChoice.FLOWER,
-            gridArt = ShapeChoice.PUFFY,
-            nowPlayingArt = ShapeChoice.FLOWER,
-            playButton = ShapeChoice.FLOWER,
-            skipButtons = ShapeChoice.BUN,
-            miniPlayerArt = ShapeChoice.FLOWER,
-            searchButton = ShapeChoice.PUFFY
-        )
-        ShapePresetId.SOFT_SQUARE -> copy(
-            listArt = ShapeChoice.SOFT_SQUARE,
-            gridArt = ShapeChoice.SOFT_SQUARE,
-            nowPlayingArt = ShapeChoice.SOFT_SQUARE,
-            playButton = ShapeChoice.SOFT_SQUARE,
-            skipButtons = ShapeChoice.SOFT_SQUARE,
-            miniPlayerArt = ShapeChoice.SOFT_SQUARE,
-            searchButton = ShapeChoice.SOFT_SQUARE
-        )
-        ShapePresetId.CIRCLE -> copy(
-            listArt = ShapeChoice.CIRCLE,
-            gridArt = ShapeChoice.CIRCLE,
-            nowPlayingArt = ShapeChoice.CIRCLE,
-            playButton = ShapeChoice.CIRCLE,
-            skipButtons = ShapeChoice.CIRCLE,
-            miniPlayerArt = ShapeChoice.CIRCLE,
-            searchButton = ShapeChoice.CIRCLE
+        ShapePresetId.CRYSTAL -> copy(
+            listArt = ShapeChoice.DIAMOND,
+            gridArt = ShapeChoice.GEM,
+            nowPlayingArt = ShapeChoice.DIAMOND,
+            playButton = ShapeChoice.TICKET,
+            skipButtons = ShapeChoice.GEM,
+            miniPlayerArt = ShapeChoice.OCTAGON,
+            searchButton = ShapeChoice.TRIANGLE
         )
     }
 
@@ -285,16 +293,38 @@ data class ElementShapeConfig(
         fun fromJson(obj: JSONObject?): ElementShapeConfig {
             if (obj == null) return ElementShapeConfig()
             return ElementShapeConfig(
-                preset = ShapePresetId.fromId(obj.optString("preset", ShapePresetId.COOKIE.id)),
+                preset = ShapePresetId.fromId(obj.optString("preset", ShapePresetId.RETRO_POP.id)),
                 listArt = ShapeChoice.fromId(obj.optString("listArt", ShapeChoice.SQUIRCLE.id)),
-                gridArt = ShapeChoice.fromId(obj.optString("gridArt", ShapeChoice.SOFT_SQUARE.id)),
-                nowPlayingArt = ShapeChoice.fromId(obj.optString("nowPlayingArt", ShapeChoice.COOKIE_9.id)),
-                playButton = ShapeChoice.fromId(obj.optString("playButton", ShapeChoice.COOKIE_7.id)),
-                skipButtons = ShapeChoice.fromId(obj.optString("skipButtons", ShapeChoice.PILL.id)),
-                miniPlayerArt = ShapeChoice.fromId(obj.optString("miniPlayerArt", ShapeChoice.COOKIE_6.id)),
-                searchButton = ShapeChoice.fromId(obj.optString("searchButton", ShapeChoice.CLOVER_4.id))
+                gridArt = ShapeChoice.fromId(obj.optString("gridArt", ShapeChoice.ROUNDED_SQUARE.id)),
+                nowPlayingArt = ShapeChoice.fromId(obj.optString("nowPlayingArt", ShapeChoice.COOKIE.id)),
+                playButton = ShapeChoice.fromId(obj.optString("playButton", ShapeChoice.PILL.id)),
+                skipButtons = ShapeChoice.fromId(obj.optString("skipButtons", ShapeChoice.COOKIE.id)),
+                miniPlayerArt = ShapeChoice.fromId(obj.optString("miniPlayerArt", ShapeChoice.ROUNDED_SQUARE.id)),
+                searchButton = ShapeChoice.fromId(obj.optString("searchButton", ShapeChoice.CLOVER.id))
             )
         }
+    }
+}
+
+enum class AmbientEffectId(val id: String, val label: String, val subtitle: String) {
+    PARTICLES("particles", "Particles", "Soft floating dots"),
+    FIREWORKS("fireworks", "Fireworks", "Gentle colorful bursts"),
+    TWINKLING_STARS("twinkling_stars", "Twinkling stars", "Warm pulsing night sky"),
+    FLYING_BIRDS("flying_birds", "Flying birds", "Single-color flapping silhouettes"),
+    WALKING_CHARACTERS("walking_characters", "Walking sprites", "Tiny walkers along card & bar edges"),
+    SNOW("snow", "Snow", "Soft drifting snow dots"),
+    SNOWFLAKES("snowflakes", "Snowflakes", "Rotating crystalline flakes"),
+    RAIN("rain", "Rain", "Diagonal falling streaks"),
+    BUBBLES("bubbles", "Bubbles", "Rising translucent rings"),
+    FIREFLIES("fireflies", "Fireflies", "Glowing wandering orbs"),
+    FALLING_PETALS("falling_petals", "Falling petals", "Fluttering blossom petals"),
+    AUTUMN_LEAVES("autumn_leaves", "Autumn leaves", "Tumbling warm leaves"),
+    MUSIC_NOTES("music_notes", "Music notes", "Floating eighth notes"),
+    SHOOTING_STARS("shooting_stars", "Shooting stars", "Occasional bright streaks");
+
+    companion object {
+        fun fromId(id: String?): AmbientEffectId =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: PARTICLES
     }
 }
 
@@ -414,7 +444,10 @@ data class ThemeConfig(
     val backgroundStyle: BackgroundStyleId = BackgroundStyleId.MESH_GRADIENT,
     val backgroundIntensity: Float = 0.72f,
     val backgroundSpeed: Float = 0.55f,
-    val trackTransition: TrackTransitionId = TrackTransitionId.SLIDE
+    val trackTransition: TrackTransitionId = TrackTransitionId.SLIDE,
+    val ambientEffect: AmbientEffectId = AmbientEffectId.PARTICLES,
+    val ambientDensity: Float = 1.0f,
+    val ambientSpeed: Float = 1.0f
 ) {
     fun toJson(): String = JSONObject().apply {
         put("themeMode", themeMode.id)
@@ -428,6 +461,9 @@ data class ThemeConfig(
         put("backgroundIntensity", backgroundIntensity.toDouble())
         put("backgroundSpeed", backgroundSpeed.toDouble())
         put("trackTransition", trackTransition.id)
+        put("ambientEffect", ambientEffect.id)
+        put("ambientDensity", ambientDensity.toDouble())
+        put("ambientSpeed", ambientSpeed.toDouble())
     }.toString()
 
     companion object {
@@ -444,7 +480,10 @@ data class ThemeConfig(
                 backgroundStyle = BackgroundStyleId.fromId(obj.optString("backgroundStyle", BackgroundStyleId.MESH_GRADIENT.id)),
                 backgroundIntensity = obj.optDouble("backgroundIntensity", 0.72).toFloat().coerceIn(0f, 1f),
                 backgroundSpeed = obj.optDouble("backgroundSpeed", 0.55).toFloat().coerceIn(0.1f, 2f),
-                trackTransition = TrackTransitionId.fromId(obj.optString("trackTransition", TrackTransitionId.SLIDE.id))
+                trackTransition = TrackTransitionId.fromId(obj.optString("trackTransition", TrackTransitionId.SLIDE.id)),
+                ambientEffect = AmbientEffectId.fromId(obj.optString("ambientEffect", AmbientEffectId.PARTICLES.id)),
+                ambientDensity = obj.optDouble("ambientDensity", 1.0).toFloat().coerceIn(0.2f, 2f),
+                ambientSpeed = obj.optDouble("ambientSpeed", 1.0).toFloat().coerceIn(0.2f, 2f)
             )
         }
     }

@@ -495,20 +495,14 @@ class SonoraPlayerController(
 
     fun togglePlayPause() {
         val mc = controller ?: return
-        if (mc.isPlaying) {
-            mc.pause()
-        } else {
-            if (mc.playbackState == Player.STATE_IDLE && mc.mediaItemCount > 0) {
-                mc.prepare()
-            }
-            mc.play()
-        }
+        mc.sendCustomCommand(SonoraSessionCommands.CMD_FADE_TOGGLE_PLAY, Bundle.EMPTY)
     }
 
     fun seekTo(positionMs: Long) {
         val mc = controller ?: return
         val clamped = positionMs.coerceIn(0L, _state.value.durationMs.coerceAtLeast(0L))
-        mc.seekTo(clamped)
+        val args = Bundle().apply { putLong(SonoraSessionCommands.EXTRA_SEEK_POS_MS, clamped) }
+        mc.sendCustomCommand(SonoraSessionCommands.CMD_FADE_SEEK, args)
         _state.update { it.copy(positionMs = clamped) }
     }
 

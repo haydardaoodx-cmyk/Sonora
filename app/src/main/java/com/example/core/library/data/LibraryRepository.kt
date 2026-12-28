@@ -137,6 +137,7 @@ class LibraryRepository(
             reindexMultiValueRelations(multiValueConfig)
 
             _scanStatus.value = ScanStatus(isScanning = false, progress = null, lastError = null)
+            com.example.core.ui.AlbumArtResolver.clearMissingCache()
             diff.report.copy(id = reportId)
         } catch (e: Exception) {
             _scanStatus.value = ScanStatus(

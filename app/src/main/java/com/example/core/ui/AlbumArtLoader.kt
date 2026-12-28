@@ -6,7 +6,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.util.LruCache
+import android.util.Size
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +22,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,15 +31,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.painter.Painter
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.asImage
@@ -48,12 +52,10 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.Options
 import coil3.size.pxOrElse
-import androidx.compose.foundation.Image
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
-import java.util.Collections
 
 /**
  * Stable Coil 3 request model for local embedded artwork, folder cover images,
@@ -66,7 +68,10 @@ data class SonoraArtKey(
     val maxPx: Int = 512
 ) {
     val stableKey: String
-        get() = "${contentUri.orEmpty()}|${albumId ?: -1L}|$maxPx"
+        get() = "${contentUri.orEmpty()}|${filePath.orEmpty()}|${albumId ?: -1L}|$maxPx"
+
+    val hasAnySource: Boolean
+        get() = !contentUri.isNullOrBlank() || !filePath.isNullOrBlank() || (albumId != null && albumId > 0L)
 }
 
 class SonoraArtKeyer : Keyer<SonoraArtKey> {
@@ -74,7 +79,7 @@ class SonoraArtKeyer : Keyer<SonoraArtKey> {
         val w = options.size.width.pxOrElse { data.maxPx }
         val h = options.size.height.pxOrElse { data.maxPx }
         val req = maxOf(w, h).coerceIn(64, 1024)
-        return "${data.contentUri.orEmpty()}|${data.albumId ?: -1L}|$req"
+        return "${data.contentUri.orEmpty()}|${data.filePath.orEmpty()}|${data.albumId ?: -1L}|$req"
     }
 }
 
@@ -89,10 +94,11 @@ class SonoraArtFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
+        if (!data.hasAnySource) return@withContext null
         val w = options.size.width.pxOrElse { data.maxPx }
         val h = options.size.height.pxOrElse { data.maxPx }
         val targetPx = maxOf(w, h).coerceIn(96, 1024)
-        val cacheKey = "${data.stableKey}|$targetPx"
+        val cacheKey = "${data.contentUri.orEmpty()}|${data.filePath.orEmpty()}|${data.albumId ?: -1L}|$targetPx"
         if (AlbumArtResolver.isKnownMissing(cacheKey)) return@withContext null
 
         val bitmap = AlbumArtResolver.loadBitmapDirect(
@@ -132,17 +138,36 @@ object AlbumArtResolver {
         "album.jpg", "album.png", "front.jpg", "front.png"
     )
     private const val MAX_ART_BYTES = 8 * 1024 * 1024 // 8 MB safety ceiling
+    private const val MISSING_TTL_MS = 180_000L // Retry missing art after 3 minutes or after scan
 
-    private val missingKeys = Collections.synchronizedSet(mutableSetOf<String>())
-    private val accentCache = LruCache<String, Int>(64)
+    private val missingKeys = LruCache<String, Long>(512)
+    private val accentCache = LruCache<String, Int>(128)
 
-    fun isKnownMissing(key: String): Boolean = key in missingKeys
-    fun markMissing(key: String) { missingKeys.add(key) }
-    fun clearMissingCache() { missingKeys.clear() }
+    fun isKnownMissing(key: String): Boolean {
+        val ts = synchronized(missingKeys) { missingKeys.get(key) } ?: return false
+        if (System.currentTimeMillis() - ts > MISSING_TTL_MS) {
+            synchronized(missingKeys) { missingKeys.remove(key) }
+            return false
+        }
+        return true
+    }
+
+    fun markMissing(key: String) {
+        synchronized(missingKeys) { missingKeys.put(key, System.currentTimeMillis()) }
+    }
+
+    fun clearMissingCache() {
+        synchronized(missingKeys) { missingKeys.evictAll() }
+    }
 
     fun mediaStoreAlbumArtUri(albumId: Long?): Uri? {
         if (albumId == null || albumId <= 0L) return null
         return ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
+    }
+
+    private fun mediaStoreAlbumEntryUri(albumId: Long?): Uri? {
+        if (albumId == null || albumId <= 0L) return null
+        return ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, albumId)
     }
 
     fun findFolderCoverFile(filePath: String?): File? {
@@ -162,9 +187,13 @@ object AlbumArtResolver {
         albumId: Long?,
         maxSizePx: Int
     ): Bitmap? {
-        return loadEmbeddedPicture(context, contentUri, maxSizePx)
-            ?: loadFolderCover(filePath, maxSizePx)
-            ?: loadMediaStoreAlbumArt(context, albumId, maxSizePx)
+        return try {
+            loadEmbeddedPicture(context, contentUri, maxSizePx)
+                ?: loadFolderCover(filePath, maxSizePx)
+                ?: loadMediaStoreAlbumArt(context, contentUri, albumId, maxSizePx)
+        } catch (_: OutOfMemoryError) {
+            null
+        }
     }
 
     private fun accentCacheKey(contentUri: String?, albumId: Long?): String =
@@ -172,7 +201,7 @@ object AlbumArtResolver {
 
     fun getCachedSeedColor(contentUri: String?, albumId: Long?): Color? {
         val key = accentCacheKey(contentUri, albumId)
-        return accentCache.get(key)?.let { Color(it) }
+        return synchronized(accentCache) { accentCache.get(key) }?.let { Color(it) }
     }
 
     suspend fun extractSeedColor(
@@ -182,13 +211,13 @@ object AlbumArtResolver {
         albumId: Long?
     ): Color? = withContext(Dispatchers.IO) {
         val key = accentCacheKey(contentUri, albumId)
-        accentCache.get(key)?.let { return@withContext Color(it) }
+        synchronized(accentCache) { accentCache.get(key) }?.let { return@withContext Color(it) }
         val tinyBitmap = loadBitmapDirect(context, contentUri, filePath, albumId, maxSizePx = 128)
             ?: return@withContext null
         try {
             val extracted = extractAccentColor(tinyBitmap)
             if (extracted != null) {
-                accentCache.put(key, extracted.hashCode())
+                synchronized(accentCache) { accentCache.put(key, extracted.toArgb()) }
             }
             extracted
         } finally {
@@ -211,11 +240,18 @@ object AlbumArtResolver {
         if (contentUri.isNullOrBlank()) return null
         val retriever = MediaMetadataRetriever()
         return try {
-            retriever.setDataSource(context, Uri.parse(contentUri))
+            val parsed = Uri.parse(contentUri)
+            if (parsed.scheme.isNullOrBlank()) {
+                retriever.setDataSource(contentUri)
+            } else {
+                retriever.setDataSource(context, parsed)
+            }
             val bytes = retriever.embeddedPicture ?: return null
             if (bytes.size > MAX_ART_BYTES) return null
             decodeDownsampled(bytes, maxSizePx)
         } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
             null
         } finally {
             runCatching { retriever.release() }
@@ -230,29 +266,61 @@ object AlbumArtResolver {
             if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
             opts.inSampleSize = calculateInSampleSize(opts.outWidth, opts.outHeight, maxSizePx)
             opts.inJustDecodeBounds = false
-            opts.inPreferredConfig = Bitmap.Config.RGB_565
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888
             BitmapFactory.decodeFile(cover.absolutePath, opts)
         } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
             null
         }
     }
 
-    private fun loadMediaStoreAlbumArt(context: Context, albumId: Long?, maxSizePx: Int): Bitmap? {
+    private fun loadMediaStoreAlbumArt(
+        context: Context,
+        contentUri: String?,
+        albumId: Long?,
+        maxSizePx: Int
+    ): Bitmap? {
+        val resolver = context.contentResolver
+        val size = maxSizePx.coerceIn(96, 1024)
+
+        // Android 10+ (API 29+) preferred scoped-storage thumbnail loader.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            mediaStoreAlbumEntryUri(albumId)?.let { albumUri ->
+                val thumb = runCatching {
+                    resolver.loadThumbnail(albumUri, Size(size, size), null)
+                }.getOrNull()
+                if (thumb != null) return thumb
+            }
+            if (!contentUri.isNullOrBlank()) {
+                val parsed = runCatching { Uri.parse(contentUri) }.getOrNull()
+                if (parsed != null && parsed.scheme == "content") {
+                    val thumb = runCatching {
+                        resolver.loadThumbnail(parsed, Size(size, size), null)
+                    }.getOrNull()
+                    if (thumb != null) return thumb
+                }
+            }
+        }
+
+        // Legacy fallback for older Android versions and custom providers.
         val uri = mediaStoreAlbumArtUri(albumId) ?: return null
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
+            resolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
             }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSizePx)
-                inPreferredConfig = Bitmap.Config.RGB_565
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            context.contentResolver.openInputStream(uri)?.use { stream: InputStream ->
+            resolver.openInputStream(uri)?.use { stream: InputStream ->
                 BitmapFactory.decodeStream(stream, null, opts)
             }
         } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
             null
         }
     }
@@ -263,7 +331,7 @@ object AlbumArtResolver {
         if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
         opts.inSampleSize = calculateInSampleSize(opts.outWidth, opts.outHeight, maxSizePx)
         opts.inJustDecodeBounds = false
-        opts.inPreferredConfig = Bitmap.Config.RGB_565
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
@@ -299,6 +367,7 @@ object ArtworkPreloader {
         for (i in start..end) {
             val (uri, path, albumId) = items[i]
             val key = SonoraArtKey(uri, path, albumId, nowPlayingPx)
+            if (!key.hasAnySource) continue
             val request = ImageRequest.Builder(context.applicationContext)
                 .data(key)
                 .size(nowPlayingPx)
@@ -311,9 +380,11 @@ object ArtworkPreloader {
     }
 }
 
+private class LastPainterHolder(var painter: Painter? = null)
+
 /**
  * Coil 3-powered artwork composable with sized downsampling, disk+memory caching,
- * previous-frame retention (never flashes blank before the new image is ready),
+ * reactive StateFlow observation, previous-frame retention during loads,
  * graceful vinyl placeholder, and optional accent seed extraction.
  */
 @Composable
@@ -332,6 +403,31 @@ fun SonoraArtwork(
     val artKey = remember(contentUri, filePath, albumId, maxDecodePx) {
         SonoraArtKey(contentUri, filePath, albumId, maxDecodePx)
     }
+
+    if (onAccentColor != null && artKey.hasAnySource) {
+        LaunchedEffect(contentUri, filePath, albumId) {
+            onAccentColor(AlbumArtResolver.extractSeedColor(context, contentUri, filePath, albumId))
+        }
+    }
+
+    val boxModifier = modifier
+        .clip(shape)
+        .background(
+            Brush.linearGradient(
+                colors = listOf(
+                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                )
+            )
+        )
+
+    if (!artKey.hasAnySource) {
+        Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
+            ArtworkPlaceholder(contentDescription = contentDescription, iconSize = iconSize)
+        }
+        return
+    }
+
     val request = remember(context, artKey) {
         ImageRequest.Builder(context)
             .data(artKey)
@@ -341,33 +437,18 @@ fun SonoraArtwork(
             .build()
     }
 
-    if (onAccentColor != null) {
-        LaunchedEffect(contentUri, filePath, albumId) {
-            onAccentColor(AlbumArtResolver.extractSeedColor(context, contentUri, filePath, albumId))
-        }
-    }
-
     val painter = rememberAsyncImagePainter(model = request)
-    val state = painter.state.value
-    var lastSuccessPainter by remember { mutableStateOf<Painter?>(null) }
+    val state by painter.state.collectAsState()
+    val lastSuccess = remember { LastPainterHolder() }
 
-    if (state is AsyncImagePainter.State.Success) {
-        lastSuccessPainter = state.painter
+    when (val s = state) {
+        is AsyncImagePainter.State.Success -> lastSuccess.painter = s.painter
+        is AsyncImagePainter.State.Error, AsyncImagePainter.State.Empty -> lastSuccess.painter = null
+        is AsyncImagePainter.State.Loading -> Unit
     }
 
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                    )
-                )
-            ),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
+        val retained = lastSuccess.painter
         when {
             state is AsyncImagePainter.State.Success -> {
                 Image(
@@ -377,10 +458,9 @@ fun SonoraArtwork(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            lastSuccessPainter != null && state is AsyncImagePainter.State.Loading -> {
-                // Keep the previous image visible until the incoming artwork is decoded & ready.
+            retained != null && state is AsyncImagePainter.State.Loading -> {
                 Image(
-                    painter = lastSuccessPainter!!,
+                    painter = retained,
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

@@ -55,6 +55,10 @@ class SonoraDspAudioProcessor : BaseAudioProcessor() {
         if (!bypass) {
             val cfg = SonoraDspRuntime.config.value
             core.processStereoInPlace(floatWork, frameCount, cfg)
+            val djAmount = SonoraDspRuntime.transitionFilterAmount
+            if (djAmount > 0.01f) {
+                core.applyTransitionFilterInPlace(floatWork, frameCount, djAmount)
+            }
         }
 
         // Feed live FFT & waveform only when a visualizer is actively visible (zero battery drain off-screen)

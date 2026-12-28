@@ -421,7 +421,8 @@ fun SonoraAppShell(
             onSelectBackupFolder = viewModel::setBackupFolderTreeUri,
             onSetAutoBackupEnabled = viewModel::setAutoBackupEnabled,
             onRunBackupNow = viewModel::runManualBackupNow,
-            onRestoreBackupUri = viewModel::restoreBackupFromUri
+            onRestoreBackupUri = viewModel::restoreBackupFromUri,
+            onUpdateAudioPreferences = viewModel::updateAudioPreferences
         )
 
         AppSubScreen.SCANNER -> ScannerScreen(
@@ -460,7 +461,8 @@ fun SonoraAppShell(
             onSetPlaybackParams = viewModel::setPlaybackParams,
             onResetAudio = viewModel::resetAudioPreferences,
             onBack = { subScreen = AppSubScreen.SETTINGS },
-            usbBitPerfectStatus = playback.usbBitPerfectStatus
+            usbBitPerfectStatus = playback.usbBitPerfectStatus,
+            onUpdateAudioPreferences = viewModel::updateAudioPreferences
         )
 
         AppSubScreen.TAG_EDITOR -> TagEditorAndHealthScreen(
@@ -748,7 +750,8 @@ fun SonoraAppShell(
                                 onOpenYear = { year -> entityTarget = EntityPageTarget(EntityKind.YEAR, year.toString()) },
                                 onOpenGenre = { genre -> entityTarget = EntityPageTarget(EntityKind.GENRE, genre) },
                                 onOpenComposer = { composer -> entityTarget = EntityPageTarget(EntityKind.COMPOSER, composer) },
-                                onOpenMood = { mood -> entityTarget = EntityPageTarget(EntityKind.MOOD, mood) }
+                                onOpenMood = { mood -> entityTarget = EntityPageTarget(EntityKind.MOOD, mood) },
+                                onSelectNowPlayingDesign = { d -> viewModel.updateThemeConfig { it.copy(nowPlayingDesign = d) } }
                             )
                         }
                     }

@@ -64,9 +64,10 @@ object SortListKeys {
     fun artist(name: String): String = "artist:$name"
     fun genre(name: String): String = "genre:$name"
     fun folder(path: String): String = "folder:$path"
+    fun systemCollection(id: String): String = "sys:$id"
 
     fun availableFieldsFor(listKey: String): List<SortField> = when {
-        listKey == QUEUE || listKey.startsWith("playlist:") -> listOf(
+        listKey == QUEUE || listKey.startsWith("playlist:") || listKey.startsWith("sys:") -> listOf(
             SortField.CUSTOM,
             SortField.TITLE,
             SortField.ARTIST,
@@ -101,6 +102,8 @@ object SortListKeys {
 
     fun defaultOptionFor(listKey: String): ListSortOption = when {
         listKey == QUEUE || listKey.startsWith("playlist:") -> ListSortOption(SortField.CUSTOM, true)
+        listKey == "sys:recently_added" -> ListSortOption(SortField.DATE_ADDED, false)
+        listKey.startsWith("sys:") && listKey != "sys:favorites" -> ListSortOption(SortField.CUSTOM, true)
         listKey == ALBUMS -> ListSortOption(SortField.TITLE, true)
         listKey == SONGS -> ListSortOption(SortField.TITLE, true)
         else -> ListSortOption(SortField.TITLE, true)

@@ -226,6 +226,7 @@ fun SonoraAnimatedBackground(
         }
     }
 
+    val reusablePath = remember { Path() }
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(baseColor)
         val w = size.width
@@ -255,25 +256,24 @@ fun SonoraAnimatedBackground(
             BackgroundStyleId.AURORA -> {
                 for (band in 0..2) {
                     val yBase = h * (0.24f + band * 0.19f)
-                    val path = Path().apply {
-                        moveTo(0f, yBase)
-                        val steps = 12
-                        for (s in 0..steps) {
-                            val x = w * (s.toFloat() / steps)
-                            val wave = sin(s * 0.65f + phase + band * 1.4f) * h * 0.08f * (0.6f + clampedIntensity * 0.5f)
-                            lineTo(x, yBase + wave)
-                        }
-                        lineTo(w, h)
-                        lineTo(0f, h)
-                        close()
+                    reusablePath.reset()
+                    reusablePath.moveTo(0f, yBase)
+                    val steps = 12
+                    for (s in 0..steps) {
+                        val x = w * (s.toFloat() / steps)
+                        val wave = sin(s * 0.65f + phase + band * 1.4f) * h * 0.08f * (0.6f + clampedIntensity * 0.5f)
+                        reusablePath.lineTo(x, yBase + wave)
                     }
+                    reusablePath.lineTo(w, h)
+                    reusablePath.lineTo(0f, h)
+                    reusablePath.close()
                     val color = when (band) {
                         0 -> accentA
                         1 -> accentB
                         else -> cs.secondary
                     }
                     drawPath(
-                        path = path,
+                        path = reusablePath,
                         brush = Brush.verticalGradient(
                             colors = listOf(color.copy(alpha = alphaBoost * 0.42f), Color.Transparent),
                             startY = yBase - h * 0.12f,
@@ -284,22 +284,22 @@ fun SonoraAnimatedBackground(
             }
 
             BackgroundStyleId.LIQUID_WAVES -> {
+                val stepX = (w / 20f).coerceAtLeast(1f)
                 for (i in 0..3) {
                     val level = h * (0.48f + i * 0.11f)
-                    val path = Path().apply {
-                        moveTo(0f, h)
-                        lineTo(0f, level)
-                        var x = 0f
-                        while (x <= w + 24f) {
-                            val y = level + sin((x / w) * 2f * PI.toFloat() * (1.2f + i * 0.25f) + phase * (1f + i * 0.2f)).toFloat() * 34f * (0.4f + clampedIntensity)
-                            lineTo(x, y)
-                            x += w / 20f
-                        }
-                        lineTo(w, h)
-                        close()
+                    reusablePath.reset()
+                    reusablePath.moveTo(0f, h)
+                    reusablePath.lineTo(0f, level)
+                    var x = 0f
+                    while (x <= w + 24f) {
+                        val y = level + sin((x / w) * 2f * PI.toFloat() * (1.2f + i * 0.25f) + phase * (1f + i * 0.2f)) * 34f * (0.4f + clampedIntensity)
+                        reusablePath.lineTo(x, y)
+                        x += stepX
                     }
+                    reusablePath.lineTo(w, h)
+                    reusablePath.close()
                     val tint = if (i % 2 == 0) cA else cB
-                    drawPath(path, tint.copy(alpha = (0.24f + i * 0.08f) * clampedIntensity.coerceAtLeast(0.25f)))
+                    drawPath(reusablePath, tint.copy(alpha = (0.24f + i * 0.08f) * clampedIntensity.coerceAtLeast(0.25f)))
                 }
             }
 

@@ -64,11 +64,13 @@ import com.example.core.audio.playback.PlaybackUiState
 import com.example.core.audio.playback.QueueItem
 import com.example.core.audio.playback.SonoraRepeatMode
 import com.example.core.designsystem.BackgroundStyleId
+import com.example.core.designsystem.NowPlayingDesignId
 import com.example.core.designsystem.SonoraAmbientParticles
 import com.example.core.designsystem.SonoraAnimatedBackground
 import com.example.core.designsystem.SonoraTheme
 import com.example.core.designsystem.miniPlayerArtShape
 import com.example.core.designsystem.sonoraGlass
+import com.example.feature.more.NowPlayingDesignsSheet
 import com.example.core.library.data.db.BookmarkEntity
 import com.example.core.library.data.db.MoodEntity
 import com.example.core.library.data.db.NoteEntity
@@ -149,7 +151,8 @@ fun SonoraPlayerOverlay(
     onOpenYear: (Int) -> Unit = {},
     onOpenGenre: (String) -> Unit = {},
     onOpenComposer: (String) -> Unit = {},
-    onOpenMood: (String) -> Unit = {}
+    onOpenMood: (String) -> Unit = {},
+    onSelectNowPlayingDesign: (NowPlayingDesignId) -> Unit = {}
 ) {
     val currentItem = playback.currentItem ?: return
     val scope = rememberCoroutineScope()
@@ -176,6 +179,7 @@ fun SonoraPlayerOverlay(
     var showRepeatSheet by remember { mutableStateOf(false) }
     var showOrganizeSheet by remember { mutableStateOf(false) }
     var showSongInfoSheet by remember { mutableStateOf(false) }
+    var showDesignPickerSheet by remember { mutableStateOf(false) }
 
     val collapse: () -> Unit = {
         scope.launch { draggableState.animateTo(PlayerSheetValue.COLLAPSED) }
@@ -198,6 +202,15 @@ fun SonoraPlayerOverlay(
     PredictiveBackHandler(enabled = isExpandedOrDragging) { backEvents: Flow<BackEventCompat> ->
         val expandedOffset = draggableState.anchors.positionOf(PlayerSheetValue.EXPANDED)
         val collapsedOffset = draggableState.anchors.positionOf(PlayerSheetValue.COLLAPSED)
+        if (expandedOffset.isNaN() || collapsedOffset.isNaN()) {
+            try {
+                backEvents.collect { /* wait for gesture finish */ }
+                draggableState.animateTo(PlayerSheetValue.COLLAPSED)
+            } catch (_: CancellationException) {
+                draggableState.animateTo(PlayerSheetValue.EXPANDED)
+            }
+            return@PredictiveBackHandler
+        }
         var lastOffset = if (draggableState.offset.isNaN()) expandedOffset else draggableState.offset
         try {
             backEvents.collect { event ->
@@ -331,24 +344,39 @@ fun SonoraPlayerOverlay(
 
             // Expanded Now Playing content (fades/scales in continuously inside the SAME container)
             if (expandedActive) {
-                val callbacks = NowPlayingCallbacks(
-                    onCollapse = collapse,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
-                    onSeekTo = onSeekTo,
-                    onCycleShuffle = onCycleShuffle,
-                    onCycleRepeat = onCycleRepeat,
-                    onLongPressRepeat = { showRepeatSheet = true },
-                    onToggleFavorite = onToggleFavorite,
-                    onOpenQueue = { showQueueSheet = true },
-                    onOpenLyrics = { collapse(); onOpenLyrics() },
-                    onOpenStats = { showStatsPopup = true },
-                    onOpenOrganize = { showOrganizeSheet = true },
-                    onOpenSongInfo = { showSongInfoSheet = true },
-                    onOpenArtist = { artist -> collapse(); onOpenArtist(artist) },
-                    onOpenAlbum = { album -> collapse(); onOpenAlbum(album) }
-                )
+                val callbacks = remember(
+                    onTogglePlayPause, onNext, onPrevious, onSeekTo,
+                    onCycleShuffle, onCycleRepeat, onToggleFavorite,
+                    onOpenLyrics, onOpenArtist, onOpenAlbum
+                ) {
+                    NowPlayingCallbacks(
+                        onCollapse = collapse,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                        onSeekTo = onSeekTo,
+                        onCycleShuffle = onCycleShuffle,
+                        onCycleRepeat = onCycleRepeat,
+                        onLongPressRepeat = { showRepeatSheet = true },
+                        onToggleFavorite = onToggleFavorite,
+                        onOpenQueue = { showQueueSheet = true },
+                        onOpenLyrics = { collapse(); onOpenLyrics() },
+                        onOpenStats = { showStatsPopup = true },
+                        onOpenOrganize = { showOrganizeSheet = true },
+                        onOpenSongInfo = { showSongInfoSheet = true },
+                        onOpenDesignPicker = { showDesignPickerSheet = true },
+                        onOpenArtist = { artist -> collapse(); onOpenArtist(artist) },
+                        onOpenAlbum = { album -> collapse(); onOpenAlbum(album) }
+                    )
+                }
+
+                val metaPreview = remember(allMoods, assignedMoodIds, allTags, assignedTagIds, trackNotes) {
+                    NowPlayingMetaPreview(
+                        moods = allMoods.filter { it.id in assignedMoodIds },
+                        tags = allTags.filter { it.id in assignedTagIds },
+                        notes = trackNotes
+                    )
+                }
 
                 NowPlayingDesignStage(
                     design = config.nowPlayingDesign,
@@ -357,6 +385,7 @@ fun SonoraPlayerOverlay(
                     forwardDirection = playback.lastTransitionForward,
                     lyricSnippet = lyricSnippet,
                     cb = callbacks,
+                    metaPreview = metaPreview,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -553,6 +582,16 @@ fun SonoraPlayerOverlay(
             onOpenComposer = { c -> collapse(); onOpenComposer(c) },
             onOpenMood = { m -> collapse(); onOpenMood(m) },
             onDismiss = { showSongInfoSheet = false }
+        )
+    }
+
+    if (showDesignPickerSheet) {
+        NowPlayingDesignsSheet(
+            current = config.nowPlayingDesign,
+            onSelect = { design ->
+                onSelectNowPlayingDesign(design)
+            },
+            onDismiss = { showDesignPickerSheet = false }
         )
     }
 }

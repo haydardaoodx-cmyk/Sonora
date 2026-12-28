@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.AmbientEffectId
 import com.example.core.designsystem.BackgroundStyleId
 import com.example.core.designsystem.ElementShapeConfig
 import com.example.core.designsystem.FontPresetId
@@ -95,6 +96,7 @@ import com.example.core.designsystem.GlassSurface
 import com.example.core.designsystem.NowPlayingDesignId
 import com.example.core.designsystem.ShapeChoice
 import com.example.core.designsystem.ShapePresetId
+import com.example.core.designsystem.SonoraAmbientParticles
 import com.example.core.designsystem.SonoraAnimatedBackground
 import com.example.core.designsystem.SonoraExpressiveShapes
 import com.example.core.designsystem.SonoraTheme
@@ -562,15 +564,15 @@ fun ShapesStudioSheet(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Element shapes", style = MaterialTheme.typography.headlineSmall)
+            Text("Element shapes (24 shapes · 10 mixed presets)", style = MaterialTheme.typography.headlineSmall)
 
-            // Live preview strip
+            // Live preview strip showing all 7 element roles
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     ShapePreviewBadge("List", resolved.listArt)
                     ShapePreviewBadge("NP Art", resolved.nowPlayingArt)
                     ShapePreviewBadge("Play", resolved.playButton, icon = Icons.Rounded.PlayArrow)
-                    ShapePreviewBadge("Mini", resolved.miniPlayerArt)
+                    ShapePreviewBadge("Skip", resolved.skipButtons)
                     ShapePreviewBadge("Search", resolved.searchButton, icon = Icons.Rounded.Search)
                 }
             }
@@ -585,6 +587,11 @@ fun ShapesStudioSheet(
                     )
                 }
             }
+            Text(
+                text = current.preset.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             if (current.preset == ShapePresetId.CUSTOM) {
                 ShapeTargetPicker("List artwork", resolved.listArt) { onUpdate(resolved.copy(preset = ShapePresetId.CUSTOM, listArt = it)) }
@@ -607,8 +614,8 @@ private fun ShapePreviewBadge(label: String, choice: ShapeChoice, icon: androidx
             modifier = Modifier.size(46.dp).clip(shape).background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
-            else Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+            if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+            else Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
         }
         Text(label, style = MaterialTheme.typography.labelSmall)
     }
@@ -622,16 +629,24 @@ private fun ShapeTargetPicker(title: String, selected: ShapeChoice, onPick: (Sha
             ShapeChoice.entries.forEach { choice ->
                 val shape = remember(choice) { SonoraExpressiveShapes.shapeFor(choice) }
                 val isSel = choice == selected
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(shape)
-                        .background(if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .border(if (isSel) 2.dp else 0.dp, if (isSel) MaterialTheme.colorScheme.onPrimary else Color.Transparent, shape)
-                        .clickable { onPick(choice) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSel) Icon(Icons.Rounded.Check, contentDescription = choice.label, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(shape)
+                            .background(if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .border(if (isSel) 2.dp else 0.dp, if (isSel) MaterialTheme.colorScheme.onPrimary else Color.Transparent, shape)
+                            .clickable { onPick(choice) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSel) Icon(Icons.Rounded.Check, contentDescription = choice.label, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                    }
+                    Text(
+                        choice.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -649,9 +664,14 @@ fun NowPlayingDesignsSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("Now Playing designs (10)", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Each design uses its own dedicated layout. Tap to apply live.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             NowPlayingDesignId.entries.forEachIndexed { idx, design ->
                 val selected = design == current
                 Surface(
@@ -660,21 +680,212 @@ fun NowPlayingDesignsSheet(
                     onClick = { onSelect(design) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiaryContainer
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("${idx + 1}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onTertiaryContainer)
-                        }
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        NowPlayingMiniPreview(design = design, selected = selected)
                         Column(Modifier.weight(1f)) {
                             Text(design.label, style = MaterialTheme.typography.titleMedium)
-                            Text(design.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(design.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         if (selected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingMiniPreview(design: NowPlayingDesignId, selected: Boolean) {
+    val bg = if (design == NowPlayingDesignId.EXPRESSIVE) Color(0xFF0D595C)
+    else if (selected) MaterialTheme.colorScheme.surface
+    else MaterialTheme.colorScheme.surfaceContainerHighest
+    val fg = if (design == NowPlayingDesignId.EXPRESSIVE) Color.White else MaterialTheme.colorScheme.primary
+    val muted = if (design == NowPlayingDesignId.EXPRESSIVE) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+
+    Box(
+        modifier = Modifier
+            .width(56.dp)
+            .height(92.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(14.dp))
+            .padding(6.dp)
+    ) {
+        when (design) {
+            NowPlayingDesignId.EXPRESSIVE -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(34.dp).clip(SonoraExpressiveShapes.ExpressiveWaistShape).background(Color(0xFF28A49E)))
+                    Box(Modifier.fillMaxWidth(0.7f).height(4.dp).clip(CircleShape).background(fg))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f).height(11.dp).clip(CircleShape).background(fg))
+                        Box(Modifier.size(11.dp).clip(SonoraExpressiveShapes.Cookie9Shape).background(muted))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(SonoraExpressiveShapes.Cookie9Shape).background(muted))
+                        Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(muted))
+                    }
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(muted))
+                }
+            }
+            NowPlayingDesignId.MINIMAL -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).background(fg.copy(alpha = 0.5f)))
+                    Box(Modifier.fillMaxWidth(0.6f).height(3.dp).background(muted))
+                    Box(Modifier.size(14.dp).clip(CircleShape).background(fg))
+                }
+            }
+            NowPlayingDesignId.FULL_COVER -> {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(fg.copy(alpha = 0.45f))) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(4.dp)) {
+                        Box(Modifier.align(Alignment.Center).fillMaxWidth(0.7f).height(8.dp).clip(CircleShape).background(Color.White))
+                    }
+                }
+            }
+            NowPlayingDesignId.VINYL_TURNTABLE -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF1A1A1F)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(fg))
+                    }
+                    Box(Modifier.fillMaxWidth(0.7f).height(3.dp).background(muted))
+                    Box(Modifier.size(14.dp).clip(CircleShape).background(fg))
+                }
+            }
+            NowPlayingDesignId.CASSETTE -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1E1E24)).padding(4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(fg))
+                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(muted))
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(fg))
+                    }
+                    Box(Modifier.fillMaxWidth(0.8f).height(8.dp).clip(CircleShape).background(fg))
+                }
+            }
+            NowPlayingDesignId.CARD_STACK -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)).background(muted))
+                        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(fg.copy(alpha = 0.7f)))
+                    }
+                    Box(Modifier.fillMaxWidth(0.7f).height(8.dp).clip(CircleShape).background(fg))
+                }
+            }
+            NowPlayingDesignId.BIG_TYPOGRAPHY -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(fg))
+                        Box(Modifier.width(18.dp).height(4.dp).background(muted))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(Modifier.fillMaxWidth().height(6.dp).background(fg))
+                        Box(Modifier.fillMaxWidth(0.75f).height(6.dp).background(fg))
+                    }
+                    Box(Modifier.fillMaxWidth().height(9.dp).clip(CircleShape).background(muted))
+                }
+            }
+            NowPlayingDesignId.LYRICS_FIRST -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(fg))
+                        Box(Modifier.width(24.dp).height(3.dp).background(muted))
+                    }
+                    Column(Modifier.fillMaxWidth().weight(1f).padding(vertical = 4.dp).clip(RoundedCornerShape(6.dp)).background(muted).padding(4.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+                        Box(Modifier.fillMaxWidth(0.8f).height(3.dp).background(fg))
+                        Box(Modifier.fillMaxWidth(0.6f).height(3.dp).background(fg.copy(alpha = 0.5f)))
+                        Box(Modifier.fillMaxWidth(0.9f).height(3.dp).background(fg.copy(alpha = 0.35f)))
+                    }
+                    Box(Modifier.fillMaxWidth().height(9.dp).clip(CircleShape).background(fg))
+                }
+            }
+            NowPlayingDesignId.GESTURE_ONLY -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(34.dp).clip(SonoraExpressiveShapes.Cookie9Shape).background(fg.copy(alpha = 0.75f)))
+                    Box(Modifier.fillMaxWidth(0.7f).height(3.dp).background(muted))
+                    Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(muted))
+                }
+            }
+            NowPlayingDesignId.SPLIT_CONTROLS -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(18.dp).clip(RoundedCornerShape(6.dp)).background(fg))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(Modifier.width(18.dp).height(3.dp).background(fg))
+                            Box(Modifier.width(14.dp).height(2.dp).background(muted))
+                        }
+                    }
+                    Box(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(10.dp)).background(muted).padding(4.dp)) {
+                        Box(Modifier.align(Alignment.Center).fillMaxWidth(0.85f).height(8.dp).clip(CircleShape).background(fg))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AmbientEffectsStudioSheet(
+    enabled: Boolean,
+    config: ThemeConfig,
+    onToggleEnabled: (Boolean) -> Unit,
+    onUpdate: ((ThemeConfig) -> ThemeConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Ambient effects (14)", style = MaterialTheme.typography.headlineSmall)
+                    Text("Auto-pauses off screen, in battery saver, or with animations off.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = enabled, onCheckedChange = onToggleEnabled)
+            }
+
+            // Live preview box showing selected effect with live density & speed
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.fillMaxWidth().height(150.dp)
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    SonoraAmbientParticles(
+                        enabled = true,
+                        isPreview = true,
+                        effectOverride = config.ambientEffect,
+                        densityOverride = config.ambientDensity,
+                        speedOverride = config.ambientSpeed,
+                        edgeFractions = floatArrayOf(0.86f)
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
+                    ) {
+                        Text(
+                            "${config.ambientEffect.label} · ${config.ambientEffect.subtitle}",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Text("Density: ${(config.ambientDensity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+            Slider(config.ambientDensity, { v -> onUpdate { it.copy(ambientDensity = v) } }, valueRange = 0.2f..2.0f)
+            Text("Speed: ${String.format("%.2f", config.ambientSpeed)}×", style = MaterialTheme.typography.labelLarge)
+            Slider(config.ambientSpeed, { v -> onUpdate { it.copy(ambientSpeed = v) } }, valueRange = 0.2f..2.0f)
+
+            Text("Effect style", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AmbientEffectId.entries.forEach { eff ->
+                    FilterChip(
+                        selected = config.ambientEffect == eff,
+                        onClick = { onUpdate { it.copy(ambientEffect = eff) } },
+                        label = { Text(eff.label) }
+                    )
                 }
             }
         }

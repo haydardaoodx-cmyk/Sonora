@@ -362,8 +362,9 @@ fun SwipeMoodTaggingSheet(
                         .pointerInput(index, selectedMood) {
                             detectHorizontalDragGestures(
                                 onDragEnd = {
-                                    if (dragX > 140f && selectedMood != null) {
-                                        onApplyMood(current.fingerprint, selectedMood!!.id, 75)
+                                    val mood = selectedMood
+                                    if (dragX > 140f && mood != null) {
+                                        onApplyMood(current.fingerprint, mood.id, 75)
                                         appliedCount++
                                         index++
                                     } else if (dragX < -140f) {

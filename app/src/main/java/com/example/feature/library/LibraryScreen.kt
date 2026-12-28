@@ -25,11 +25,15 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +67,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.designsystem.LocalSonoraHazeState
 import com.example.core.designsystem.SonoraAmbientParticles
 import com.example.core.designsystem.SonoraExpressiveShapes
+import com.example.core.designsystem.SonoraTheme
+import com.example.core.designsystem.listArtShape
 import com.example.core.designsystem.segmentedCardShape
 import com.example.core.library.data.db.AlbumSummary
 import com.example.core.library.data.db.ArtistSummary
@@ -94,6 +100,7 @@ private sealed interface LibraryDetail {
     data class Genre(val summary: GroupSummary) : LibraryDetail
     data class Folder(val summary: FolderSummary) : LibraryDetail
     data class Playlist(val summary: PlaylistSummary) : LibraryDetail
+    data class SystemCollection(val id: String, val title: String, val tracks: List<TrackEntity>) : LibraryDetail
 }
 
 /**
@@ -167,9 +174,54 @@ fun LibraryScreen(
         if (activeTab == NavTab.PLAYLISTS) SonoraSorter.sortPlaylists(playlists, currentSort) else emptyList()
     }
 
+    val elementShapes = SonoraTheme.tokens.themeConfig.shapes
+    val listArtShape = remember(elementShapes) { elementShapes.listArtShape() }
+    val albumRepTrackById = remember(tracks) {
+        val map = HashMap<Long, TrackEntity>()
+        for (t in tracks) {
+            val id = t.albumId
+            if (id != null && id > 0L && !map.containsKey(id)) {
+                map[id] = t
+            }
+        }
+        map
+    }
+    val albumRepTrackByName = remember(tracks) {
+        val map = HashMap<String, TrackEntity>()
+        for (t in tracks) {
+            val key = t.album.trim().lowercase()
+            if (key.isNotEmpty() && !map.containsKey(key)) {
+                map[key] = t
+            }
+        }
+        map
+    }
+
     val personalStates by viewModel.hub.personalStates.collectAsStateWithLifecycle()
+    val playEvents by viewModel.hub.playEvents.collectAsStateWithLifecycle()
     val favoriteFps = remember(personalStates) {
         personalStates.filter { it.isFavorite }.mapTo(HashSet()) { it.fingerprint }
+    }
+    val trackByFp = remember(tracks) { tracks.associateBy { it.fingerprint } }
+    val favCollection = remember(tracks, favoriteFps) {
+        tracks.filter { it.fingerprint in favoriteFps }
+    }
+    val mostPlayedCollection = remember(personalStates, trackByFp) {
+        personalStates
+            .filter { it.playCount > 0 }
+            .sortedByDescending { it.playCount }
+            .mapNotNull { trackByFp[it.fingerprint] }
+    }
+    val historyCollection = remember(playEvents, trackByFp) {
+        val seen = HashSet<String>()
+        playEvents
+            .sortedByDescending { it.playedAtMs }
+            .mapNotNull { ev ->
+                if (seen.add(ev.fingerprint)) trackByFp[ev.fingerprint] else null
+            }
+    }
+    val recentlyAddedCollection = remember(tracks) {
+        tracks.sortedByDescending { it.dateAddedEpochSec }
     }
 
     val (itemCount, labelProvider) = when (activeTab) {
@@ -245,10 +297,9 @@ fun LibraryScreen(
                 }
             }
 
-            if (itemCount == 0) {
+            if (itemCount == 0 && activeTab != NavTab.PLAYLISTS) {
                 val (emptyTitle, emptySub, ctaLabel, ctaAction) = when (activeTab) {
                     NavTab.LIKED -> listOf("No liked tracks yet", "Tap the heart in Now Playing to save favorites.", null, null)
-                    NavTab.PLAYLISTS -> listOf("No playlists yet", "Create a manual or smart playlist to organize music.", "New playlist", { showCreatePlaylistDialog = true })
                     else -> listOf("Nothing here yet", "Choose folders and scan your device to load your library.", "Choose folders", onOpenFolders)
                 }
                 @Suppress("UNCHECKED_CAST")
@@ -323,6 +374,8 @@ fun LibraryScreen(
                                     key = { idx, a -> "album_${a.album}_${a.albumId}_$idx" },
                                     contentType = { _, _ -> "album_row" }
                                 ) { idx, album ->
+                                    val repTrack = albumRepTrackById[album.albumId]
+                                        ?: albumRepTrackByName[album.album.trim().lowercase()]
                                     GroupRowCard(
                                         title = album.album.ifBlank { "Unknown album" },
                                         subtitle = "${album.albumArtist.ifBlank { "Unknown artist" }} • ${album.trackCount} tracks",
@@ -330,11 +383,11 @@ fun LibraryScreen(
                                         count = sortedAlbums.size,
                                         leading = {
                                             SonoraArtwork(
-                                                contentUri = null,
-                                                filePath = null,
-                                                albumId = album.albumId,
+                                                contentUri = repTrack?.contentUri,
+                                                filePath = repTrack?.filePath,
+                                                albumId = album.albumId ?: repTrack?.albumId,
                                                 contentDescription = album.album,
-                                                shape = SonoraExpressiveShapes.Cookie9Shape,
+                                                shape = listArtShape,
                                                 maxDecodePx = 168,
                                                 modifier = Modifier.size(56.dp)
                                             )
@@ -396,26 +449,112 @@ fun LibraryScreen(
                                 }
                             }
                             NavTab.PLAYLISTS -> {
-                                itemsIndexed(
-                                    items = sortedPlaylists,
-                                    key = { idx, p -> "playlist_${p.id}_$idx" },
-                                    contentType = { _, _ -> "playlist_row" }
-                                ) { idx, playlist ->
-                                    GroupRowCard(
-                                        title = playlist.name,
-                                        subtitle = "${if (playlist.isSmart) "Smart • " else ""}${playlist.trackCount} tracks",
-                                        index = idx,
-                                        count = sortedPlaylists.size,
-                                        leading = {
-                                            IconBadge(if (playlist.isSmart) Icons.Rounded.AutoAwesome else Icons.Rounded.QueueMusic)
-                                        },
-                                        trailing = {
-                                            IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
-                                                Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                item(key = "playlists_system_grid", contentType = "system_grid") {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            SystemPlaylistCard(
+                                                title = "Favorites",
+                                                count = favCollection.size,
+                                                icon = Icons.Rounded.Favorite,
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                onClick = { activeDetail = LibraryDetail.SystemCollection("favorites", "Favorites", favCollection) },
+                                                modifier = Modifier.weight(1f).testTag("playlist_sys_favorites")
+                                            )
+                                            SystemPlaylistCard(
+                                                title = "Most Played",
+                                                count = mostPlayedCollection.size,
+                                                icon = Icons.Rounded.TrendingUp,
+                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                onClick = { activeDetail = LibraryDetail.SystemCollection("most_played", "Most Played", mostPlayedCollection) },
+                                                modifier = Modifier.weight(1f).testTag("playlist_sys_most_played")
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            SystemPlaylistCard(
+                                                title = "History",
+                                                count = historyCollection.size,
+                                                icon = Icons.Rounded.History,
+                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                onClick = { activeDetail = LibraryDetail.SystemCollection("history", "History", historyCollection) },
+                                                modifier = Modifier.weight(1f).testTag("playlist_sys_history")
+                                            )
+                                            SystemPlaylistCard(
+                                                title = "Recently Added",
+                                                count = recentlyAddedCollection.size,
+                                                icon = Icons.Rounded.Schedule,
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                                onClick = { activeDetail = LibraryDetail.SystemCollection("recently_added", "Recently Added", recentlyAddedCollection) },
+                                                modifier = Modifier.weight(1f).testTag("playlist_sys_recently_added")
+                                            )
+                                        }
+                                        Text(
+                                            text = "Your playlists",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+                                        )
+                                    }
+                                }
+                                if (sortedPlaylists.isEmpty()) {
+                                    item(key = "playlists_empty_user", contentType = "empty_hint") {
+                                        Surface(
+                                            shape = RoundedCornerShape(24.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            onClick = { showCreatePlaylistDialog = true },
+                                            modifier = Modifier.fillMaxWidth().testTag("playlists_empty_create_card")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(16.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                IconBadge(Icons.Rounded.Add)
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text("No custom playlists yet", style = MaterialTheme.typography.titleMedium)
+                                                    Text(
+                                                        "Tap to create a manual playlist or use the sparkle icon for a smart one.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
-                                        },
-                                        onClick = { activeDetail = LibraryDetail.Playlist(playlist) }
-                                    )
+                                        }
+                                    }
+                                } else {
+                                    itemsIndexed(
+                                        items = sortedPlaylists,
+                                        key = { idx, p -> "playlist_${p.id}_$idx" },
+                                        contentType = { _, _ -> "playlist_row" }
+                                    ) { idx, playlist ->
+                                        GroupRowCard(
+                                            title = playlist.name,
+                                            subtitle = "${if (playlist.isSmart) "Smart • " else ""}${playlist.trackCount} tracks",
+                                            index = idx,
+                                            count = sortedPlaylists.size,
+                                            leading = {
+                                                IconBadge(if (playlist.isSmart) Icons.Rounded.AutoAwesome else Icons.Rounded.QueueMusic)
+                                            },
+                                            trailing = {
+                                                IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
+                                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            },
+                                            onClick = { activeDetail = LibraryDetail.Playlist(playlist) }
+                                        )
+                                    }
                                 }
                             }
                             NavTab.HOME -> Unit
@@ -600,6 +739,12 @@ private fun LibraryDetailModal(
             }
             DetailData(detail.summary.name, SortListKeys.playlist(detail.summary.id), ordered, detail.summary.id)
         }
+        is LibraryDetail.SystemCollection -> DetailData(
+            title = detail.title,
+            listKey = SortListKeys.systemCollection(detail.id),
+            tracks = detail.tracks,
+            playlistId = null
+        )
     }
 
     val sortOption = settings.sortOptionFor(listKey)
@@ -727,6 +872,61 @@ private fun LibraryDetailModal(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemPlaylistCard(
+    title: String,
+    count: Int,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = containerColor,
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 96.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = SonoraExpressiveShapes.Cookie7Shape,
+                color = contentColor.copy(alpha = 0.14f),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$count tracks",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor.copy(alpha = 0.8f),
+                    maxLines = 1
+                )
             }
         }
     }

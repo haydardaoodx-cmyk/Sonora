@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.core.designsystem.listArtShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -232,12 +233,14 @@ fun SonoraTrackRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val artShapes = SonoraTheme.tokens.themeConfig.shapes
+            val listArtShape = remember(artShapes) { artShapes.listArtShape() }
             SonoraArtwork(
                 contentUri = track.contentUri,
                 filePath = track.filePath,
                 albumId = track.albumId,
                 contentDescription = track.title,
-                shape = SonoraExpressiveShapes.Cookie9Shape,
+                shape = listArtShape,
                 iconSize = 22.dp,
                 maxDecodePx = 168,
                 modifier = Modifier.size(56.dp)

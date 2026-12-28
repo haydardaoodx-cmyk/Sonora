@@ -232,6 +232,10 @@ object SonoraDspRuntime {
     @Volatile
     var lastChannelCount: Int = 2
 
+    /** Normalized DJ transition filter sweep: 0f = fully open, 1f = deep low-pass (~320 Hz). */
+    @Volatile
+    var transitionFilterAmount: Float = 0f
+
     fun updateConfig(newConfig: DspConfig) {
         _config.value = newConfig
     }
@@ -285,6 +289,8 @@ class SonoraDspCore(private var sampleRateHz: Double = 48000.0) {
     private var revIdxR = 0
     private var cfLpL = 0f
     private var cfLpR = 0f
+    private var djLpL = 0f
+    private var djLpR = 0f
 
     fun configureSampleRate(rateHz: Double) {
         if (abs(rateHz - sampleRateHz) > 1.0 && rateHz > 8000.0) {
@@ -301,6 +307,8 @@ class SonoraDspCore(private var sampleRateHz: Double = 48000.0) {
         reverbBufR.fill(0f)
         cfLpL = 0f
         cfLpR = 0f
+        djLpL = 0f
+        djLpR = 0f
     }
 
     private fun ensureBiquads(cfg: DspConfig) {
@@ -422,6 +430,29 @@ class SonoraDspCore(private var sampleRateHz: Double = 48000.0) {
 
             interleaved[i] = l.coerceIn(-1f, 1f)
             interleaved[i + 1] = r.coerceIn(-1f, 1f)
+        }
+    }
+
+    /**
+     * Smooth one-pole low-pass sweep for DJ-style filter fade transitions.
+     * [amount] in 0..1 sweeps cutoff logarithmically from ~18 kHz down to ~300 Hz.
+     * Strictly bypassed when [SonoraDspRuntime.bitPerfectBypassActive] is true.
+     */
+    fun applyTransitionFilterInPlace(interleaved: FloatArray, frameCount: Int, amount: Float) {
+        if (amount <= 0.01f || SonoraDspRuntime.bitPerfectBypassActive) return
+        val x = amount.coerceIn(0f, 1f)
+        val cutoffHz = 18000.0 * (300.0 / 18000.0).pow(x.toDouble())
+        val alpha = (1.0 - kotlin.math.exp(-2.0 * PI * cutoffHz / sampleRateHz.coerceAtLeast(8000.0))).toFloat().coerceIn(0.01f, 1f)
+        for (f in 0 until frameCount) {
+            val i = f * 2
+            val l = interleaved[i]
+            val r = interleaved[i + 1]
+            djLpL += alpha * (l - djLpL)
+            djLpR += alpha * (r - djLpR)
+            // Soft cross-mix with dry signal at tiny amounts to eliminate zipper clicks
+            val mix = (x * 4f).coerceIn(0f, 1f)
+            interleaved[i] = (l * (1f - mix) + djLpL * mix).coerceIn(-1f, 1f)
+            interleaved[i + 1] = (r * (1f - mix) + djLpR * mix).coerceIn(-1f, 1f)
         }
     }
 

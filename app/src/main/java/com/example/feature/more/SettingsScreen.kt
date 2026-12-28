@@ -42,6 +42,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -63,6 +64,7 @@ import com.example.core.crash.SonoraCrashHandler
 import com.example.core.designsystem.ThemeConfig
 import com.example.core.designsystem.ThemeMode
 import com.example.core.designsystem.segmentedCardShape
+import com.example.core.library.data.prefs.AudioPreferences
 import com.example.core.library.data.prefs.HeadphoneBehavior
 import com.example.core.library.data.prefs.SonoraSettings
 import com.example.core.library.tags.MultiValueConfig
@@ -96,7 +98,8 @@ fun SettingsScreen(
     onSelectBackupFolder: (String) -> Unit = {},
     onSetAutoBackupEnabled: (Boolean) -> Unit = {},
     onRunBackupNow: () -> Unit = {},
-    onRestoreBackupUri: (Uri) -> Unit = {}
+    onRestoreBackupUri: (Uri) -> Unit = {},
+    onUpdateAudioPreferences: ((AudioPreferences) -> AudioPreferences) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -106,6 +109,7 @@ fun SettingsScreen(
     var showFontsSheet by remember { mutableStateOf(false) }
     var showShapesSheet by remember { mutableStateOf(false) }
     var showNowPlayingSheet by remember { mutableStateOf(false) }
+    var showAmbientSheet by remember { mutableStateOf(false) }
     var showMultiValueSheet by remember { mutableStateOf(false) }
 
     val backupFolderLauncher = rememberLauncherForActivityResult(
@@ -210,7 +214,7 @@ fun SettingsScreen(
                         )
                         SettingsActionRow(
                             title = "Element shapes",
-                            subtitle = "${tc.shapes.preset.label} • 30+ MaterialShapes",
+                            subtitle = "${tc.shapes.preset.label} • 24 shapes · 10 mixed presets",
                             icon = Icons.Rounded.AutoAwesome,
                             index = 4,
                             count = 7,
@@ -226,30 +230,17 @@ fun SettingsScreen(
                             onClick = { showNowPlayingSheet = true },
                             testTag = "settings_np_design_row"
                         )
-                        Surface(
-                            shape = segmentedCardShape(6, 7, outerCorner = 24.dp, innerCorner = 8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Ambient particles", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "Sparse slow drift (auto-paused in battery saver)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = settings.particlesEnabled,
-                                    onCheckedChange = onSetParticlesEnabled,
-                                    modifier = Modifier.testTag("settings_particles_switch")
-                                )
-                            }
-                        }
+                        SettingsActionRow(
+                            title = "Ambient effects (14)",
+                            subtitle = if (settings.particlesEnabled) {
+                                "${tc.ambientEffect.label} • ${(tc.ambientDensity * 100).toInt()}% density • ${"%.1f".format(tc.ambientSpeed)}×"
+                            } else "Off • Tap to preview & enable",
+                            icon = Icons.Rounded.AutoAwesome,
+                            index = 6,
+                            count = 7,
+                            onClick = { showAmbientSheet = true },
+                            testTag = "settings_ambient_effects_row"
+                        )
                     }
                 }
 
@@ -304,25 +295,26 @@ fun SettingsScreen(
 
                 // Playback
                 item(key = "sec_playback") {
+                    val ap = settings.audioPreferences
                     SettingsSection(title = "Playback") {
                         SettingsSwitchRow(
                             title = "Gapless playback",
                             subtitle = "Seamless transitions between album tracks",
-                            checked = settings.audioPreferences.gaplessEnabled,
+                            checked = ap.gaplessEnabled,
                             onCheckedChange = onSetGaplessEnabled,
                             index = 0,
-                            count = 4
+                            count = 5
                         )
                         SettingsSwitchRow(
                             title = "Resume queue on restart",
                             subtitle = "Restore last track and playback position",
-                            checked = settings.audioPreferences.resumeOnRestart,
+                            checked = ap.resumeOnRestart,
                             onCheckedChange = onSetResumeOnRestart,
                             index = 1,
-                            count = 4
+                            count = 5
                         )
                         Surface(
-                            shape = segmentedCardShape(2, 4, outerCorner = 24.dp, innerCorner = 8.dp),
+                            shape = segmentedCardShape(2, 5, outerCorner = 24.dp, innerCorner = 8.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -334,7 +326,7 @@ fun SettingsScreen(
                                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                                     HeadphoneBehavior.entries.forEachIndexed { idx, behavior ->
                                         SegmentedButton(
-                                            selected = settings.audioPreferences.headphoneBehavior == behavior,
+                                            selected = ap.headphoneBehavior == behavior,
                                             onClick = { onSetHeadphoneBehavior(behavior) },
                                             shape = SegmentedButtonDefaults.itemShape(idx, HeadphoneBehavior.entries.size),
                                             label = { Text(if (behavior == HeadphoneBehavior.PAUSE_ON_UNPLUG) "Pause" else "Keep playing") }
@@ -343,12 +335,59 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                        Surface(
+                            shape = segmentedCardShape(3, 5, outerCorner = 24.dp, innerCorner = 8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Listen threshold (count a play)", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Seeking never counts toward listened time.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val modes = listOf("either" to "Either", "seconds" to "Seconds", "percent" to "Percent")
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    modes.forEachIndexed { idx, (id, label) ->
+                                        SegmentedButton(
+                                            selected = ap.listenThresholdMode == id,
+                                            onClick = { onUpdateAudioPreferences { it.copy(listenThresholdMode = id) } },
+                                            shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
+                                            label = { Text(label) },
+                                            modifier = Modifier.testTag("settings_listen_mode_$id")
+                                        )
+                                    }
+                                }
+                                if (ap.listenThresholdMode != "percent") {
+                                    Text("After ${ap.listenThresholdSeconds} seconds", style = MaterialTheme.typography.labelLarge)
+                                    Slider(
+                                        value = ap.listenThresholdSeconds.toFloat(),
+                                        onValueChange = { s -> onUpdateAudioPreferences { it.copy(listenThresholdSeconds = s.toInt()) } },
+                                        valueRange = 5f..300f,
+                                        modifier = Modifier.testTag("settings_listen_seconds_slider")
+                                    )
+                                }
+                                if (ap.listenThresholdMode != "seconds") {
+                                    Text("After ${ap.listenThresholdPercent}% of song", style = MaterialTheme.typography.labelLarge)
+                                    Slider(
+                                        value = ap.listenThresholdPercent.toFloat(),
+                                        onValueChange = { p -> onUpdateAudioPreferences { it.copy(listenThresholdPercent = p.toInt()) } },
+                                        valueRange = 10f..100f,
+                                        modifier = Modifier.testTag("settings_listen_percent_slider")
+                                    )
+                                }
+                            }
+                        }
                         SettingsActionRow(
-                            title = "Equalizer & audio engine",
-                            subtitle = "EQ, preamp, spatial width & playback speed",
+                            title = "Equalizer, transitions & audio engine",
+                            subtitle = "EQ, crossfade, DJ filter fade, sleep fade & speed",
                             icon = Icons.Rounded.GraphicEq,
-                            index = 3,
-                            count = 4,
+                            index = 4,
+                            count = 5,
                             onClick = onOpenAudioEngine,
                             testTag = "settings_audio_engine_row"
                         )
@@ -480,6 +519,15 @@ fun SettingsScreen(
             current = settings.themeConfig.nowPlayingDesign,
             onSelect = { d -> onUpdateThemeConfig { it.copy(nowPlayingDesign = d) } },
             onDismiss = { showNowPlayingSheet = false }
+        )
+    }
+    if (showAmbientSheet) {
+        AmbientEffectsStudioSheet(
+            enabled = settings.particlesEnabled,
+            config = settings.themeConfig,
+            onToggleEnabled = onSetParticlesEnabled,
+            onUpdate = onUpdateThemeConfig,
+            onDismiss = { showAmbientSheet = false }
         )
     }
     if (showMultiValueSheet) {

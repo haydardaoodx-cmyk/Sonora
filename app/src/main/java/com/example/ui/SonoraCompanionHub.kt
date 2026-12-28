@@ -546,7 +546,8 @@ class SonoraCompanionHub(
             }
             require(audioTrackIndex >= 0 && format != null) { "No audio track found" }
             extractor.selectTrack(audioTrackIndex)
-            val mime = format.getString(MediaFormat.KEY_MIME)!!
+            val mime = format.getString(MediaFormat.KEY_MIME)
+                ?: throw IllegalStateException("Audio track missing MIME type")
             val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
             val startUs = startMs.coerceAtLeast(0L) * 1000L
@@ -554,46 +555,58 @@ class SonoraCompanionHub(
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
 
             val codec = MediaCodec.createDecoderByType(mime)
-            codec.configure(format, null, null, 0)
-            codec.start()
-
             val maxSamples = ((endMs - startMs).coerceIn(500L, 60_000L) * sampleRate * channels / 1000L).toInt()
             val collected = ArrayList<Short>(minOf(maxSamples, 44100 * 10))
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
+            try {
+                codec.configure(format, null, null, 0)
+                codec.start()
 
-            while (!outputDone && collected.size < maxSamples) {
-                if (!inputDone) {
-                    val inIdx = codec.dequeueInputBuffer(10_000L)
-                    if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx)!!
-                        val sampleSize = extractor.readSampleData(inBuf, 0)
-                        val sampleTime = extractor.sampleTime
-                        if (sampleSize < 0 || sampleTime > endUs) {
-                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            codec.queueInputBuffer(inIdx, 0, sampleSize, sampleTime, 0)
-                            extractor.advance()
+                while (!outputDone && collected.size < maxSamples) {
+                    if (!inputDone) {
+                        val inIdx = codec.dequeueInputBuffer(10_000L)
+                        if (inIdx >= 0) {
+                            val inBuf = codec.getInputBuffer(inIdx)
+                            if (inBuf == null) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                val sampleSize = extractor.readSampleData(inBuf, 0)
+                                val sampleTime = extractor.sampleTime
+                                if (sampleSize < 0 || sampleTime > endUs) {
+                                    codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                    inputDone = true
+                                } else {
+                                    codec.queueInputBuffer(inIdx, 0, sampleSize, sampleTime, 0)
+                                    extractor.advance()
+                                }
+                            }
                         }
                     }
-                }
-                val outIdx = codec.dequeueOutputBuffer(info, 10_000L)
-                if (outIdx >= 0) {
-                    val outBuf = codec.getOutputBuffer(outIdx)!!
-                    outBuf.order(ByteOrder.LITTLE_ENDIAN)
-                    val shortBuf = outBuf.asShortBuffer()
-                    while (shortBuf.hasRemaining() && collected.size < maxSamples) {
-                        collected.add(shortBuf.get())
+                    val outIdx = codec.dequeueOutputBuffer(info, 10_000L)
+                    if (outIdx >= 0) {
+                        try {
+                            val outBuf = codec.getOutputBuffer(outIdx)
+                            if (outBuf != null) {
+                                outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                                val shortBuf = outBuf.asShortBuffer()
+                                while (shortBuf.hasRemaining() && collected.size < maxSamples) {
+                                    collected.add(shortBuf.get())
+                                }
+                            }
+                        } finally {
+                            codec.releaseOutputBuffer(outIdx, false)
+                        }
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputDone = true
                     }
-                    codec.releaseOutputBuffer(outIdx, false)
-                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputDone = true
                 }
+            } finally {
+                runCatching { codec.stop() }
+                runCatching { codec.release() }
+                runCatching { extractor.release() }
             }
-            codec.stop()
-            codec.release()
-            extractor.release()
 
             val pcm = ShortArray(collected.size) { collected[it] }
             DiscoveryAndExtras.writeWavWithFades(outputStream, pcm, sampleRate, channels, fadeInMs, fadeOutMs)

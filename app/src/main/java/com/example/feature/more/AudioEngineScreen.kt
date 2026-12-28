@@ -92,7 +92,8 @@ fun AudioEngineScreen(
     onResetAudio: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    usbBitPerfectStatus: UsbBitPerfectStatus? = null
+    usbBitPerfectStatus: UsbBitPerfectStatus? = null,
+    onUpdateAudioPreferences: ((AudioPreferences) -> AudioPreferences) -> Unit = {}
 ) {
     BackHandler { onBack() }
     val bpActive = usbBitPerfectStatus?.confirmedActive == true || SonoraDspRuntime.bitPerfectBypassActive
@@ -407,19 +408,97 @@ fun AudioEngineScreen(
 
             // Playback transitions, ReplayGain, USB Bit-Perfect
             item {
+                val transitionsLocked = bpActive
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Gapless Playback", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            Switch(checked = audioPreferences.gaplessEnabled, onCheckedChange = onSetGapless)
-                        }
-                        Text("Crossfade: ${audioPreferences.crossfadeMs / 1000f}s", style = MaterialTheme.typography.labelSmall)
-                        Slider(audioPreferences.crossfadeMs.toFloat(), { onSetCrossfadeMs(it.toInt()) }, valueRange = 0f..12000f)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("equal_power", "linear", "exp").forEach { curve ->
-                                FilterChip(audioPreferences.crossfadeCurve == curve, { onSetCrossfadeCurve(curve) }, label = { Text(curve.replace("_", " ")) })
+                        Text(
+                            text = if (transitionsLocked) "Audio Transitions (Bypassed in Bit-Perfect)" else "Audio Transitions",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        val modes = listOf(
+                            "gapless" to "Gapless",
+                            "crossfade" to "Crossfade",
+                            "dj_filter" to "DJ Filter Fade",
+                            "fade_only" to "Fade Only"
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            modes.forEach { (id, label) ->
+                                FilterChip(
+                                    selected = audioPreferences.transitionMode == id,
+                                    enabled = !transitionsLocked,
+                                    onClick = {
+                                        onUpdateAudioPreferences { prefs ->
+                                            when (id) {
+                                                "gapless" -> prefs.copy(transitionMode = id, gaplessEnabled = true, crossfadeMs = 0)
+                                                "crossfade", "dj_filter" -> prefs.copy(
+                                                    transitionMode = id,
+                                                    crossfadeMs = prefs.crossfadeMs.coerceAtLeast(3000)
+                                                )
+                                                else -> prefs.copy(transitionMode = id, fadeOnPlayPauseSeek = true)
+                                            }
+                                        }
+                                        onSetGapless(id == "gapless")
+                                    },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("audio_transition_$id")
+                                )
                             }
                         }
+                        if (audioPreferences.transitionMode == "crossfade" || audioPreferences.transitionMode == "dj_filter") {
+                            val xfSec = (audioPreferences.crossfadeMs / 1000f).coerceIn(1f, 12f)
+                            Text("Crossfade duration: ${"%.1f".format(xfSec)}s", style = MaterialTheme.typography.labelSmall)
+                            Slider(
+                                value = xfSec,
+                                enabled = !transitionsLocked,
+                                onValueChange = { s -> onSetCrossfadeMs((s * 1000f).toInt().coerceIn(1000, 12000)) },
+                                valueRange = 1f..12f,
+                                modifier = Modifier.testTag("audio_crossfade_slider")
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Fade on play, pause & seek", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Smooth volume ramp (${audioPreferences.fadeDurationMs} ms)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = audioPreferences.fadeOnPlayPauseSeek && !transitionsLocked,
+                                enabled = !transitionsLocked,
+                                onCheckedChange = { on -> onUpdateAudioPreferences { it.copy(fadeOnPlayPauseSeek = on) } },
+                                modifier = Modifier.testTag("audio_fade_pps_switch")
+                            )
+                        }
+                        Text("Fade duration: ${audioPreferences.fadeDurationMs} ms", style = MaterialTheme.typography.labelSmall)
+                        Slider(
+                            value = audioPreferences.fadeDurationMs.toFloat(),
+                            enabled = !transitionsLocked,
+                            onValueChange = { ms -> onUpdateAudioPreferences { it.copy(fadeDurationMs = ms.toInt()) } },
+                            valueRange = 100f..2000f,
+                            modifier = Modifier.testTag("audio_fade_duration_slider")
+                        )
+                        Text("Fade & crossfade curve", style = MaterialTheme.typography.labelSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("equal_power", "linear", "exp").forEach { curve ->
+                                FilterChip(
+                                    selected = audioPreferences.crossfadeCurve == curve,
+                                    enabled = !transitionsLocked,
+                                    onClick = { onSetCrossfadeCurve(curve) },
+                                    label = { Text(curve.replace("_", " ")) }
+                                )
+                            }
+                        }
+                        Text("Fade to sleep: ${audioPreferences.sleepFadeSec}s", style = MaterialTheme.typography.labelSmall)
+                        Slider(
+                            value = audioPreferences.sleepFadeSec.toFloat(),
+                            enabled = !transitionsLocked,
+                            onValueChange = { s -> onUpdateAudioPreferences { it.copy(sleepFadeSec = s.toInt()) } },
+                            valueRange = 5f..60f,
+                            modifier = Modifier.testTag("audio_sleep_fade_slider")
+                        )
+                        HorizontalDivider()
                         Text("ReplayGain / Loudness Mode", style = MaterialTheme.typography.labelSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("off", "track", "album", "smart").forEach { mode ->

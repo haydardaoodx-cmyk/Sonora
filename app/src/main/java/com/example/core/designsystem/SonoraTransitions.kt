@@ -87,7 +87,8 @@ private class MorphProgressShape(
  */
 @Composable
 fun <T> SonoraTrackTransition(
-    targetKey: T,
+    targetKey: String,
+    targetItem: T,
     transitionId: TrackTransitionId,
     forwardDirection: Boolean,
     modifier: Modifier = Modifier,
@@ -95,8 +96,9 @@ fun <T> SonoraTrackTransition(
 ) {
     val reduceMotion = SonoraTheme.tokens.motion.reduceMotion
     val progress = remember { Animatable(1f) }
-    var outgoingKey by remember { mutableStateOf<T?>(null) }
+    var outgoingItem by remember { mutableStateOf<T?>(null) }
     var incomingKey by remember { mutableStateOf(targetKey) }
+    var incomingItem by remember { mutableStateOf(targetItem) }
     var activeTransition by remember { mutableStateOf(resolveConcrete(transitionId, targetKey)) }
     var activeDir by remember { mutableFloatStateOf(if (forwardDirection) 1f else -1f) }
 
@@ -121,23 +123,26 @@ fun <T> SonoraTrackTransition(
         MorphProgressShape(morphObj) { progress.value }
     }
 
-    LaunchedEffect(targetKey) {
+    LaunchedEffect(targetKey, targetItem) {
         if (targetKey != incomingKey) {
-            outgoingKey = incomingKey
+            outgoingItem = incomingItem
             incomingKey = targetKey
+            incomingItem = targetItem
             activeTransition = resolveConcrete(transitionId, targetKey)
             activeDir = if (forwardDirection) 1f else -1f
             if (reduceMotion) {
                 progress.snapTo(1f)
-                outgoingKey = null
+                outgoingItem = null
             } else {
                 progress.snapTo(0f)
                 progress.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
                 )
-                outgoingKey = null
+                outgoingItem = null
             }
+        } else {
+            incomingItem = targetItem
         }
     }
 
@@ -153,7 +158,7 @@ fun <T> SonoraTrackTransition(
     }
 
     Box(modifier = modifier) {
-        val out = outgoingKey
+        val out = outgoingItem
         val dir = activeDir
         val tx = activeTransition
 
@@ -299,7 +304,7 @@ fun <T> SonoraTrackTransition(
             )
 
         Box(modifier = incomingModifier) {
-            content(incomingKey)
+            content(incomingItem)
         }
     }
 }
@@ -307,7 +312,7 @@ fun <T> SonoraTrackTransition(
 private fun <T> resolveConcrete(id: TrackTransitionId, key: T): TrackTransitionId =
     if (id == TrackTransitionId.RANDOM) {
         val list = TrackTransitionId.concrete
-        list[abs(key.hashCode()) % list.size]
+        list[(key.hashCode() and 0x7FFFFFFF) % list.size]
     } else {
         id
     }

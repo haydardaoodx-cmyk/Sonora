@@ -35,6 +35,7 @@ import com.example.R
 import com.example.core.audio.UsbBitPerfectManager
 import com.example.core.audio.dsp.DspConfig
 import com.example.core.audio.dsp.SonoraDspAudioProcessor
+import com.example.core.audio.dsp.SonoraDspCore
 import com.example.core.audio.dsp.SonoraDspRuntime
 import com.example.core.companion.SonoraControlActions
 import com.example.core.companion.SonoraPlaybackSnapshot
@@ -44,6 +45,7 @@ import com.example.core.library.data.db.PlaybackSnapshotEntity
 import com.example.core.library.data.db.ScrobbleQueueEntity
 import com.example.core.library.data.db.SonoraDatabase
 import com.example.core.library.data.db.TrackPersonalStateEntity
+import com.example.core.library.data.prefs.AudioPreferences
 import com.example.core.library.data.prefs.HeadphoneBehavior
 import com.example.core.library.data.prefs.SettingsRepository
 import com.example.core.ui.AlbumArtResolver
@@ -74,6 +76,8 @@ object SonoraSessionCommands {
     const val ACTION_GET_SLEEP_STATE = "com.aistudio.sonora.ACTION_GET_SLEEP_STATE"
     const val ACTION_SET_PLAYBACK_PARAMS = "com.aistudio.sonora.ACTION_SET_PLAYBACK_PARAMS"
     const val ACTION_SET_BIT_PERFECT = "com.aistudio.sonora.ACTION_SET_BIT_PERFECT"
+    const val ACTION_FADE_TOGGLE_PLAY = "com.aistudio.sonora.ACTION_FADE_TOGGLE_PLAY"
+    const val ACTION_FADE_SEEK = "com.aistudio.sonora.ACTION_FADE_SEEK"
 
     const val EXTRA_MINUTES = "minutes"
     const val EXTRA_FINISH_TRACK = "finish_track"
@@ -87,6 +91,7 @@ object SonoraSessionCommands {
     const val EXTRA_PITCH_SEMITONES = "pitch_semitones"
     const val EXTRA_LINK_SPEED_PITCH = "link_speed_pitch"
     const val EXTRA_BIT_PERFECT = "bit_perfect"
+    const val EXTRA_SEEK_POS_MS = "seek_pos_ms"
 
     const val EXTRA_INSTANCE_ID = "instance_id"
     const val EXTRA_TRACK_ID = "track_id"
@@ -109,6 +114,8 @@ object SonoraSessionCommands {
     val CMD_GET_SLEEP = SessionCommand(ACTION_GET_SLEEP_STATE, Bundle.EMPTY)
     val CMD_SET_PARAMS = SessionCommand(ACTION_SET_PLAYBACK_PARAMS, Bundle.EMPTY)
     val CMD_SET_BIT_PERFECT = SessionCommand(ACTION_SET_BIT_PERFECT, Bundle.EMPTY)
+    val CMD_FADE_TOGGLE_PLAY = SessionCommand(ACTION_FADE_TOGGLE_PLAY, Bundle.EMPTY)
+    val CMD_FADE_SEEK = SessionCommand(ACTION_FADE_SEEK, Bundle.EMPTY)
 }
 
 fun QueueItem.toMediaItem(): MediaItem {
@@ -203,11 +210,18 @@ class SonoraPlaybackService : MediaLibraryService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var player: ExoPlayer
+    private lateinit var crossfadePlayer: ExoPlayer
     private lateinit var mediaSession: MediaLibrarySession
     private var snapshotLoopJob: Job? = null
     private var queuePersistJob: Job? = null
     private var sleepJob: Job? = null
     private var alarmFadeJob: Job? = null
+    private var volumeFadeJob: Job? = null
+    private var crossfadeJob: Job? = null
+    private var crossfadeMonitorJob: Job? = null
+    private var crossfadeInProgressForIndex: Int = -1
+    private var expectingCrossfadeTransition: Boolean = false
+    private var currentAudioPrefs: AudioPreferences = AudioPreferences()
     private var currentFavorite: Boolean = false
     private var sleepTimerState: SleepTimerState = SleepTimerState()
     private var activeTrackStartedAtMs: Long = 0L
@@ -243,6 +257,18 @@ class SonoraPlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
+        // Secondary player dedicated to overlapping dual-player crossfades (never requests audio focus).
+        crossfadePlayer = ExoPlayer.Builder(this, renderersFactory)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
+            .build()
+        crossfadePlayer.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                runCatching { crossfadePlayer.stop(); crossfadePlayer.clearMediaItems() }
+                SonoraDspRuntime.transitionFilterAmount = 0f
+                player.volume = targetBaseVolume()
+            }
+        })
+
         player.addListener(playerListener)
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
@@ -265,13 +291,191 @@ class SonoraPlaybackService : MediaLibraryService() {
         restorePersistedQueueIfEnabled()
         observeHeadphoneSetting()
         startPeriodicSnapshotJob()
+        startCrossfadeMonitorJob()
     }
 
     private fun observeHeadphoneSetting() {
         serviceScope.launch {
             settingsRepository.settingsFlow.collect { settings ->
+                currentAudioPrefs = settings.audioPreferences
                 val pauseOnUnplug = settings.audioPreferences.headphoneBehavior == HeadphoneBehavior.PAUSE_ON_UNPLUG
                 player.setHandleAudioBecomingNoisy(pauseOnUnplug)
+                if (SonoraDspRuntime.bitPerfectBypassActive) {
+                    cancelActiveCrossfadeAndRestore()
+                }
+            }
+        }
+    }
+
+    private fun isFadeActive(): Boolean =
+        !SonoraDspRuntime.bitPerfectBypassActive &&
+            (currentAudioPrefs.fadeOnPlayPauseSeek || currentAudioPrefs.transitionMode == "fade_only")
+
+    private fun isCrossfadeActive(): Boolean =
+        !SonoraDspRuntime.bitPerfectBypassActive &&
+            (currentAudioPrefs.transitionMode == "crossfade" || currentAudioPrefs.transitionMode == "dj_filter") &&
+            currentAudioPrefs.crossfadeMs >= 500 &&
+            !sleepTimerState.waitingForTrackEnd
+
+    private fun targetBaseVolume(): Float = sleepTimerState.volumeMultiplier()
+
+    private fun cancelActiveCrossfadeAndRestore() {
+        crossfadeJob?.cancel()
+        crossfadeJob = null
+        expectingCrossfadeTransition = false
+        crossfadeInProgressForIndex = -1
+        runCatching { crossfadePlayer.stop(); crossfadePlayer.clearMediaItems() }
+        SonoraDspRuntime.transitionFilterAmount = 0f
+        player.volume = targetBaseVolume()
+    }
+
+    private fun togglePlayWithOptionalFade() {
+        if (player.isPlaying) {
+            cancelActiveCrossfadeAndRestore()
+            if (!isFadeActive()) {
+                player.pause()
+                player.volume = targetBaseVolume()
+                return
+            }
+            val durMs = currentAudioPrefs.fadeDurationMs.coerceIn(100, 2000).toLong()
+            val curve = currentAudioPrefs.crossfadeCurve
+            val startVol = player.volume.coerceAtLeast(0.05f)
+            volumeFadeJob?.cancel()
+            volumeFadeJob = serviceScope.launch {
+                val steps = (durMs / 25L).coerceIn(4L, 60L).toInt()
+                val stepDelay = durMs / steps
+                for (i in 1..steps) {
+                    val t = i.toFloat() / steps
+                    val (outGain, _) = SonoraDspCore.crossfadeGains(t, curve)
+                    player.volume = (startVol * outGain).coerceIn(0f, 1f)
+                    delay(stepDelay)
+                }
+                player.pause()
+                player.volume = targetBaseVolume()
+            }
+        } else if (player.mediaItemCount > 0) {
+            userInitiatedPlayback = true
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            if (!isFadeActive()) {
+                player.volume = targetBaseVolume()
+                player.play()
+                return
+            }
+            val durMs = currentAudioPrefs.fadeDurationMs.coerceIn(100, 2000).toLong()
+            val curve = currentAudioPrefs.crossfadeCurve
+            val endVol = targetBaseVolume()
+            volumeFadeJob?.cancel()
+            player.volume = 0f
+            player.play()
+            volumeFadeJob = serviceScope.launch {
+                val steps = (durMs / 25L).coerceIn(4L, 60L).toInt()
+                val stepDelay = durMs / steps
+                for (i in 1..steps) {
+                    val t = i.toFloat() / steps
+                    val (_, inGain) = SonoraDspCore.crossfadeGains(t, curve)
+                    player.volume = (endVol * inGain).coerceIn(0f, 1f)
+                    delay(stepDelay)
+                }
+                player.volume = targetBaseVolume()
+            }
+        }
+    }
+
+    private fun seekWithOptionalFade(targetPosMs: Long) {
+        val clamped = targetPosMs.coerceAtLeast(0L)
+        if (!player.isPlaying || !isFadeActive()) {
+            player.seekTo(clamped)
+            return
+        }
+        val halfDur = (currentAudioPrefs.fadeDurationMs.coerceIn(100, 1200) / 2L).coerceAtLeast(60L)
+        val curve = currentAudioPrefs.crossfadeCurve
+        volumeFadeJob?.cancel()
+        volumeFadeJob = serviceScope.launch {
+            val steps = (halfDur / 20L).coerceIn(3L, 20L).toInt()
+            val stepDelay = halfDur / steps
+            val startVol = player.volume.coerceAtLeast(0.05f)
+            for (i in 1..steps) {
+                val (outGain, _) = SonoraDspCore.crossfadeGains(i.toFloat() / steps, curve)
+                player.volume = (startVol * outGain).coerceIn(0f, 1f)
+                delay(stepDelay)
+            }
+            player.seekTo(clamped)
+            val endVol = targetBaseVolume()
+            for (i in 1..steps) {
+                val (_, inGain) = SonoraDspCore.crossfadeGains(i.toFloat() / steps, curve)
+                player.volume = (endVol * inGain).coerceIn(0f, 1f)
+                delay(stepDelay)
+            }
+            player.volume = targetBaseVolume()
+        }
+    }
+
+    private fun startCrossfadeMonitorJob() {
+        crossfadeMonitorJob?.cancel()
+        crossfadeMonitorJob = serviceScope.launch {
+            while (isActive) {
+                delay(250L)
+                if (!player.isPlaying || !isCrossfadeActive() || crossfadeJob?.isActive == true) continue
+                val dur = player.duration
+                if (dur <= 3_000L || !player.hasNextMediaItem()) continue
+                val pos = player.currentPosition
+                val xfMs = currentAudioPrefs.crossfadeMs.coerceIn(1000, 12000).toLong()
+                val remaining = dur - pos
+                val curIdx = player.currentMediaItemIndex
+                if (remaining in 180L..xfMs && crossfadeInProgressForIndex != curIdx) {
+                    val outgoingItem = player.currentMediaItem ?: continue
+                    crossfadeInProgressForIndex = curIdx
+                    beginDualPlayerCrossfade(outgoingItem, pos, remaining.coerceAtLeast(400L))
+                }
+            }
+        }
+    }
+
+    private fun beginDualPlayerCrossfade(outgoingItem: MediaItem, outgoingPosMs: Long, fadeDurMs: Long) {
+        val useDjFilter = currentAudioPrefs.transitionMode == "dj_filter"
+        val curve = currentAudioPrefs.crossfadeCurve
+        crossfadeJob?.cancel()
+        volumeFadeJob?.cancel()
+        val startedOutgoing = runCatching {
+            crossfadePlayer.setMediaItem(outgoingItem, outgoingPosMs)
+            crossfadePlayer.volume = targetBaseVolume()
+            crossfadePlayer.playbackParameters = player.playbackParameters
+            crossfadePlayer.prepare()
+            crossfadePlayer.play()
+            true
+        }.getOrDefault(false)
+        if (!startedOutgoing) {
+            cancelActiveCrossfadeAndRestore()
+            return
+        }
+
+        expectingCrossfadeTransition = true
+        player.volume = 0f
+        player.seekToNextMediaItem()
+        player.play()
+
+        crossfadeJob = serviceScope.launch {
+            try {
+                val steps = (fadeDurMs / 40L).coerceIn(10L, 250L).toInt()
+                val stepDelay = (fadeDurMs / steps).coerceAtLeast(25L)
+                for (i in 1..steps) {
+                    val t = i.toFloat() / steps
+                    val (outGain, inGain) = SonoraDspCore.crossfadeGains(t, curve)
+                    val base = targetBaseVolume()
+                    crossfadePlayer.volume = (base * outGain).coerceIn(0f, 1f)
+                    player.volume = (base * inGain).coerceIn(0f, 1f)
+                    if (useDjFilter) {
+                        val bell = kotlin.math.sin(t * Math.PI).toFloat()
+                        SonoraDspRuntime.transitionFilterAmount = bell * 0.85f
+                    }
+                    delay(stepDelay)
+                }
+            } finally {
+                expectingCrossfadeTransition = false
+                SonoraDspRuntime.transitionFilterAmount = 0f
+                player.volume = targetBaseVolume()
+                runCatching { crossfadePlayer.stop(); crossfadePlayer.clearMediaItems() }
+                crossfadeInProgressForIndex = -1
             }
         }
     }
@@ -376,10 +580,15 @@ class SonoraPlaybackService : MediaLibraryService() {
     }
 
     private fun shouldCountPlay(elapsedMs: Long, trackDurationMs: Long): Boolean {
-        // Count a play only after 50% of the song OR 4 minutes (240,000 ms), whichever comes first.
-        val fourMinMs = 240_000L
-        if (elapsedMs >= fourMinMs) return true
-        return trackDurationMs > 0L && elapsedMs * 2L >= trackDurationMs
+        val thresholdSecMs = currentAudioPrefs.listenThresholdSeconds.coerceIn(5, 300) * 1000L
+        val thresholdPct = currentAudioPrefs.listenThresholdPercent.coerceIn(10, 100)
+        val meetsSeconds = elapsedMs >= thresholdSecMs
+        val meetsPercent = trackDurationMs > 0L && elapsedMs * 100L >= trackDurationMs * thresholdPct
+        return when (currentAudioPrefs.listenThresholdMode) {
+            "seconds" -> meetsSeconds
+            "percent" -> meetsPercent
+            else -> meetsSeconds || meetsPercent
+        }
     }
 
     private fun commitActiveTrackPlayEvent() {
@@ -447,6 +656,8 @@ class SonoraPlaybackService : MediaLibraryService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         val current = mediaSession.player
         if (!current.playWhenReady || current.mediaItemCount == 0) {
+            cancelActiveCrossfadeAndRestore()
+            volumeFadeJob?.cancel()
             commitActiveTrackPlayEvent()
             persistSnapshotNow()
             flushQueueIfDirty()
@@ -459,11 +670,16 @@ class SonoraPlaybackService : MediaLibraryService() {
         persistSnapshotNow()
         flushQueueIfDirty()
         alarmFadeJob?.cancel()
+        volumeFadeJob?.cancel()
+        crossfadeJob?.cancel()
+        crossfadeMonitorJob?.cancel()
         sleepJob?.cancel()
         snapshotLoopJob?.cancel()
         queuePersistJob?.cancel()
+        SonoraDspRuntime.transitionFilterAmount = 0f
         player.removeListener(playerListener)
         mediaSession.release()
+        crossfadePlayer.release()
         player.release()
         serviceScope.cancel()
         super.onDestroy()
@@ -471,6 +687,12 @@ class SonoraPlaybackService : MediaLibraryService() {
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (expectingCrossfadeTransition) {
+                expectingCrossfadeTransition = false
+            } else if (crossfadeJob?.isActive == true) {
+                // User manually switched track or playlist mid-crossfade: stop outgoing tail cleanly.
+                cancelActiveCrossfadeAndRestore()
+            }
             commitActiveTrackPlayEvent()
             activeTrackItem = mediaItem?.toQueueItemOrNull(player.currentMediaItemIndex)
             activeTrackAccumulatedMs = 0L
@@ -494,6 +716,20 @@ class SonoraPlaybackService : MediaLibraryService() {
             isQueueDirty = true
             scheduleQueuePersist()
             publishWidgetSnapshot()
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                // Flush real elapsed time BEFORE the seek jump, then reset wall clock so seeking never counts!
+                if (player.isPlaying && activeTrackStartedAtMs > 0L) {
+                    activeTrackAccumulatedMs += (System.currentTimeMillis() - activeTrackStartedAtMs).coerceAtLeast(0L)
+                    activeTrackStartedAtMs = System.currentTimeMillis()
+                }
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -702,7 +938,8 @@ class SonoraPlaybackService : MediaLibraryService() {
 
     private fun startSleepTimer(minutes: Int, finishCurrentTrack: Boolean) {
         sleepJob?.cancel()
-        sleepTimerState = SleepTimerState.start(minutes, finishCurrentTrack, fadeOutSeconds = 10)
+        val fadeSec = if (SonoraDspRuntime.bitPerfectBypassActive) 0 else currentAudioPrefs.sleepFadeSec.coerceIn(5, 60)
+        sleepTimerState = SleepTimerState.start(minutes, finishCurrentTrack, fadeOutSeconds = fadeSec)
         player.volume = 1f
         sleepJob = serviceScope.launch {
             while (isActive && sleepTimerState.isActive) {
@@ -759,6 +996,8 @@ class SonoraPlaybackService : MediaLibraryService() {
                 .add(SonoraSessionCommands.CMD_GET_SLEEP)
                 .add(SonoraSessionCommands.CMD_SET_PARAMS)
                 .add(SonoraSessionCommands.CMD_SET_BIT_PERFECT)
+                .add(SonoraSessionCommands.CMD_FADE_TOGGLE_PLAY)
+                .add(SonoraSessionCommands.CMD_FADE_SEEK)
                 .build()
             return MediaSession.ConnectionResult.accept(
                 sessionCommands,
@@ -813,6 +1052,15 @@ class SonoraPlaybackService : MediaLibraryService() {
                         putBoolean(SonoraSessionCommands.EXTRA_BIT_PERFECT, SonoraDspRuntime.bitPerfectBypassActive)
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, resBundle))
+                }
+                SonoraSessionCommands.ACTION_FADE_TOGGLE_PLAY -> {
+                    togglePlayWithOptionalFade()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                SonoraSessionCommands.ACTION_FADE_SEEK -> {
+                    val pos = args.getLong(SonoraSessionCommands.EXTRA_SEEK_POS_MS, player.currentPosition)
+                    seekWithOptionalFade(pos)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
             }
             return super.onCustomCommand(session, controller, customCommand, args)
