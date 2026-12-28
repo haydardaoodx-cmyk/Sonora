@@ -275,5 +275,8 @@ data class PlaylistSummary(
     val description: String,
     val isSmart: Boolean,
     val isPinned: Boolean,
-    val trackCount: Int
+    val trackCount: Int,
+    val smartRuleJson: String? = null,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )

@@ -61,6 +61,7 @@ private data class FontPairRes(
 )
 
 private fun FontPresetId.resPair(): FontPairRes = when (this) {
+    FontPresetId.ROUNDED_BOLD -> FontPairRes(R.font.nunito, R.font.quicksand)
     FontPresetId.GOOGLE_SANS_FLEX -> FontPairRes(R.font.google_sans_flex, R.font.google_sans_flex, 60f, 50f)
     FontPresetId.UNBOUNDED_MANROPE -> FontPairRes(R.font.unbounded, R.font.manrope)
     FontPresetId.SYNE_INTER -> FontPairRes(R.font.syne, R.font.inter)
@@ -90,31 +91,32 @@ fun sonoraArabicFallbackFont(weight: Int = 500): FontFamily = cairoArabicFont(we
  * always falling back to Cairo for Arabic glyphs.
  */
 fun sonoraTypography(
-    preset: FontPresetId = FontPresetId.GOOGLE_SANS_FLEX,
+    preset: FontPresetId = FontPresetId.ROUNDED_BOLD,
     isRtl: Boolean = false
 ): Typography {
     val pair = preset.resPair()
-    val displayBold = if (isRtl) cairoArabicFont(700) else variableFont(pair.displayRes, 700, pair.displayRound)
-    val displaySemiBold = if (isRtl) cairoArabicFont(600) else variableFont(pair.displayRes, 600, pair.displayRound)
-    val bodyRegular = if (isRtl) cairoArabicFont(400) else variableFont(pair.bodyRes, 400, pair.bodyRound)
-    val bodyMedium = if (isRtl) cairoArabicFont(500) else variableFont(pair.bodyRes, 500, pair.bodyRound)
-    val bodySemiBold = if (isRtl) cairoArabicFont(600) else variableFont(pair.bodyRes, 600, pair.bodyRound)
+    val isRoundedBold = preset == FontPresetId.ROUNDED_BOLD
+    val displayBold = if (isRtl) cairoArabicFont(800) else variableFont(pair.displayRes, if (isRoundedBold) 800 else 700, pair.displayRound)
+    val displaySemiBold = if (isRtl) cairoArabicFont(700) else variableFont(pair.displayRes, if (isRoundedBold) 700 else 600, pair.displayRound)
+    val bodyRegular = if (isRtl) cairoArabicFont(500) else variableFont(pair.bodyRes, if (isRoundedBold) 500 else 400, pair.bodyRound)
+    val bodyMedium = if (isRtl) cairoArabicFont(600) else variableFont(pair.bodyRes, if (isRoundedBold) 600 else 500, pair.bodyRound)
+    val bodySemiBold = if (isRtl) cairoArabicFont(700) else variableFont(pair.bodyRes, if (isRoundedBold) 700 else 600, pair.bodyRound)
 
     return Typography(
-        displayLarge = TextStyle(fontFamily = displayBold, fontWeight = FontWeight.Bold, fontSize = 42.sp, lineHeight = 48.sp, letterSpacing = (-0.6).sp),
-        displayMedium = TextStyle(fontFamily = displayBold, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-0.4).sp),
+        displayLarge = TextStyle(fontFamily = displayBold, fontWeight = if (isRoundedBold) FontWeight.ExtraBold else FontWeight.Bold, fontSize = 42.sp, lineHeight = 48.sp, letterSpacing = (-0.6).sp),
+        displayMedium = TextStyle(fontFamily = displayBold, fontWeight = if (isRoundedBold) FontWeight.ExtraBold else FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-0.4).sp),
         displaySmall = TextStyle(fontFamily = displayBold, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.3).sp),
-        headlineLarge = TextStyle(fontFamily = displayBold, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.3).sp),
+        headlineLarge = TextStyle(fontFamily = displayBold, fontWeight = if (isRoundedBold) FontWeight.ExtraBold else FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.3).sp),
         headlineMedium = TextStyle(fontFamily = displayBold, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.2).sp),
-        headlineSmall = TextStyle(fontFamily = displaySemiBold, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
-        titleLarge = TextStyle(fontFamily = displaySemiBold, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
-        titleMedium = TextStyle(fontFamily = bodyMedium, fontWeight = FontWeight.Medium, fontSize = 18.sp, lineHeight = 24.sp),
-        titleSmall = TextStyle(fontFamily = bodySemiBold, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
-        bodyLarge = TextStyle(fontFamily = bodyRegular, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 22.sp),
-        bodyMedium = TextStyle(fontFamily = bodyRegular, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-        bodySmall = TextStyle(fontFamily = bodyRegular, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
-        labelLarge = TextStyle(fontFamily = bodySemiBold, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-        labelMedium = TextStyle(fontFamily = bodyMedium, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
-        labelSmall = TextStyle(fontFamily = bodyMedium, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp)
+        headlineSmall = TextStyle(fontFamily = displaySemiBold, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
+        titleLarge = TextStyle(fontFamily = displaySemiBold, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp),
+        titleMedium = TextStyle(fontFamily = bodyMedium, fontWeight = if (isRoundedBold) FontWeight.SemiBold else FontWeight.Medium, fontSize = 18.sp, lineHeight = 24.sp),
+        titleSmall = TextStyle(fontFamily = bodySemiBold, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 20.sp),
+        bodyLarge = TextStyle(fontFamily = bodyRegular, fontWeight = if (isRoundedBold) FontWeight.Medium else FontWeight.Normal, fontSize = 16.sp, lineHeight = 22.sp),
+        bodyMedium = TextStyle(fontFamily = bodyRegular, fontWeight = if (isRoundedBold) FontWeight.Medium else FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+        bodySmall = TextStyle(fontFamily = bodyRegular, fontWeight = if (isRoundedBold) FontWeight.Medium else FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
+        labelLarge = TextStyle(fontFamily = bodySemiBold, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp),
+        labelMedium = TextStyle(fontFamily = bodyMedium, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp),
+        labelSmall = TextStyle(fontFamily = bodyMedium, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp)
     )
 }

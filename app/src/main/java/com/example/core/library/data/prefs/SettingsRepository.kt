@@ -156,12 +156,20 @@ data class SonoraSettings(
     val backupFolderTreeUri: String = "",
     val autoBackupEnabled: Boolean = false,
     val lastBackupMs: Long = 0L,
+    val homeTabId: String = NavTab.HOME.id,
+    val preferLrcOverEmbedded: Boolean = true,
+    val playlistOrderIds: List<Long> = emptyList(),
+    val playlistCoverUris: Map<Long, String> = emptyMap(),
     val scanSettings: ScanSettings = ScanSettings(),
     val audioPreferences: AudioPreferences = AudioPreferences(),
     val companion: CompanionPreferences = CompanionPreferences(),
     val libraryViewMode: String = "list",
     val librarySortField: String = "title"
 ) {
+    fun effectiveHomeTab(): NavTab {
+        val visible = visibleOrderedTabs()
+        return visible.firstOrNull { it.id.equals(homeTabId, ignoreCase = true) } ?: visible.first()
+    }
     fun sortOptionFor(listKey: String): ListSortOption =
         sortByList[listKey] ?: SortListKeys.defaultOptionFor(listKey)
 
@@ -188,6 +196,10 @@ class SettingsRepository(private val context: Context) {
         // Phase 5 Navigation tabs
         val NAV_TAB_ORDER = stringPreferencesKey("nav_tab_order")
         val NAV_VISIBLE_TABS = stringSetPreferencesKey("nav_visible_tabs")
+        val HOME_TAB_ID = stringPreferencesKey("home_tab_id")
+        val PREFER_LRC_OVER_EMBEDDED = booleanPreferencesKey("prefer_lrc_over_embedded")
+        val PLAYLIST_ORDER_IDS = stringPreferencesKey("playlist_order_ids")
+        val PLAYLIST_COVER_URIS = stringPreferencesKey("playlist_cover_uris")
 
         // Phase 7 Per-list sorting ("listKey=field:asc;listKey2=field:desc")
         val SORT_BY_LIST = stringPreferencesKey("sort_by_list")
@@ -269,6 +281,10 @@ class SettingsRepository(private val context: Context) {
             backupFolderTreeUri = prefs[Keys.BACKUP_FOLDER_URI] ?: "",
             autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: false,
             lastBackupMs = prefs[Keys.LAST_BACKUP_MS] ?: 0L,
+            homeTabId = prefs[Keys.HOME_TAB_ID] ?: NavTab.HOME.id,
+            preferLrcOverEmbedded = prefs[Keys.PREFER_LRC_OVER_EMBEDDED] ?: true,
+            playlistOrderIds = decodeLongList(prefs[Keys.PLAYLIST_ORDER_IDS]),
+            playlistCoverUris = decodePlaylistCoverMap(prefs[Keys.PLAYLIST_COVER_URIS]),
             scanSettings = readScanSettings(prefs),
             audioPreferences = readAudioPreferences(prefs),
             companion = readCompanionPreferences(prefs),
@@ -357,6 +373,40 @@ class SettingsRepository(private val context: Context) {
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.NAV_TAB_ORDER] = cleanOrder.joinToString(",") { it.id }
             prefs[Keys.NAV_VISIBLE_TABS] = cleanVisible
+            val curHome = prefs[Keys.HOME_TAB_ID] ?: NavTab.HOME.id
+            if (curHome !in cleanVisible) {
+                prefs[Keys.HOME_TAB_ID] = cleanOrder.firstOrNull { it.id in cleanVisible }?.id ?: NavTab.HOME.id
+            }
+        }
+    }
+
+    suspend fun setHomeTabId(tabId: String) {
+        val valid = NavTab.fromId(tabId)?.id ?: return
+        context.sonoraDataStore.edit { prefs ->
+            val visible = NavTab.normalizeVisible(prefs[Keys.NAV_VISIBLE_TABS] ?: NavTab.DEFAULT_VISIBLE)
+            if (valid in visible) {
+                prefs[Keys.HOME_TAB_ID] = valid
+            }
+        }
+    }
+
+    suspend fun setPreferLrcOverEmbedded(preferLrc: Boolean) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.PREFER_LRC_OVER_EMBEDDED] = preferLrc
+        }
+    }
+
+    suspend fun setPlaylistOrderIds(ids: List<Long>) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.PLAYLIST_ORDER_IDS] = ids.distinct().joinToString(",")
+        }
+    }
+
+    suspend fun setPlaylistCoverUri(playlistId: Long, uri: String?) {
+        context.sonoraDataStore.edit { prefs ->
+            val map = decodePlaylistCoverMap(prefs[Keys.PLAYLIST_COVER_URIS]).toMutableMap()
+            if (uri.isNullOrBlank()) map.remove(playlistId) else map[playlistId] = uri
+            prefs[Keys.PLAYLIST_COVER_URIS] = encodePlaylistCoverMap(map)
         }
     }
 
@@ -504,6 +554,25 @@ class SettingsRepository(private val context: Context) {
                     val key = entry.substring(0, idx)
                     val value = entry.substring(idx + 1)
                     key to ListSortOption.decode(value, SortListKeys.defaultOptionFor(key))
+                }
+                .toMap()
+        }
+
+        internal fun decodeLongList(raw: String?): List<Long> =
+            raw.orEmpty().split(",").mapNotNull { it.trim().toLongOrNull() }.distinct()
+
+        internal fun encodePlaylistCoverMap(map: Map<Long, String>): String =
+            map.entries.joinToString("\n") { (id, uri) -> "$id\t$uri" }
+
+        internal fun decodePlaylistCoverMap(raw: String?): Map<Long, String> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            return raw.lineSequence()
+                .mapNotNull { line ->
+                    val tab = line.indexOf('\t')
+                    if (tab <= 0 || tab >= line.lastIndex) return@mapNotNull null
+                    val id = line.substring(0, tab).toLongOrNull() ?: return@mapNotNull null
+                    val uri = line.substring(tab + 1).takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    id to uri
                 }
                 .toMap()
         }

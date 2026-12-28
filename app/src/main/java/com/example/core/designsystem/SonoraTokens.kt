@@ -88,6 +88,7 @@ enum class FontPresetId(
     val displayLabel: String,
     val bodyLabel: String
 ) {
+    ROUNDED_BOLD("rounded_bold", "Nunito Rounded (Default)", "Nunito ExtraBold", "Quicksand"),
     GOOGLE_SANS_FLEX("google_sans_flex", "Google Sans Flex", "Google Sans Flex", "Google Sans Flex"),
     UNBOUNDED_MANROPE("unbounded_manrope", "Unbounded + Manrope", "Unbounded", "Manrope"),
     SYNE_INTER("syne_inter", "Syne + Inter", "Syne", "Inter"),
@@ -101,7 +102,7 @@ enum class FontPresetId(
 
     companion object {
         fun fromId(id: String?): FontPresetId =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: GOOGLE_SANS_FLEX
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: ROUNDED_BOLD
     }
 }
 
@@ -438,7 +439,7 @@ data class ThemeConfig(
     val particlesEnabled: Boolean = true,
     val reduceMotion: Boolean = false,
     val glass: GlassConfig = GlassConfig(),
-    val fontPreset: FontPresetId = FontPresetId.GOOGLE_SANS_FLEX,
+    val fontPreset: FontPresetId = FontPresetId.ROUNDED_BOLD,
     val shapes: ElementShapeConfig = ElementShapeConfig(),
     val nowPlayingDesign: NowPlayingDesignId = NowPlayingDesignId.EXPRESSIVE,
     val backgroundStyle: BackgroundStyleId = BackgroundStyleId.MESH_GRADIENT,
@@ -448,7 +449,10 @@ data class ThemeConfig(
     val ambientEffect: AmbientEffectId = AmbientEffectId.PARTICLES,
     val activeAmbientEffects: List<AmbientEffectId> = listOf(AmbientEffectId.PARTICLES),
     val ambientDensity: Float = 1.0f,
-    val ambientSpeed: Float = 1.0f
+    val ambientSpeed: Float = 1.0f,
+    val expressiveBgSaturation: Float = 0.92f,
+    val expressiveBgBrightness: Float = 0.62f,
+    val expressiveBgStrength: Float = 0.88f
 ) {
     val effectiveAmbientEffects: List<AmbientEffectId>
         get() = activeAmbientEffects.distinct().take(3).ifEmpty { listOf(ambientEffect) }
@@ -469,6 +473,9 @@ data class ThemeConfig(
         put("activeAmbientEffects", org.json.JSONArray(effectiveAmbientEffects.map { it.id }))
         put("ambientDensity", ambientDensity.toDouble())
         put("ambientSpeed", ambientSpeed.toDouble())
+        put("expressiveBgSaturation", expressiveBgSaturation.toDouble())
+        put("expressiveBgBrightness", expressiveBgBrightness.toDouble())
+        put("expressiveBgStrength", expressiveBgStrength.toDouble())
     }.toString()
 
     companion object {
@@ -489,7 +496,7 @@ data class ThemeConfig(
                 paletteChoice = VibrantPaletteChoice.fromId(obj.optString("paletteChoice", VibrantPaletteChoice.VIBRANT.id)),
                 particlesEnabled = obj.optBoolean("particlesEnabled", true),
                 glass = GlassConfig.fromJson(obj.optJSONObject("glass")),
-                fontPreset = FontPresetId.fromId(obj.optString("fontPreset", FontPresetId.GOOGLE_SANS_FLEX.id)),
+                fontPreset = FontPresetId.fromId(obj.optString("fontPreset", FontPresetId.ROUNDED_BOLD.id)),
                 shapes = ElementShapeConfig.fromJson(obj.optJSONObject("shapes")),
                 nowPlayingDesign = NowPlayingDesignId.fromId(obj.optString("nowPlayingDesign", NowPlayingDesignId.EXPRESSIVE.id)),
                 backgroundStyle = BackgroundStyleId.fromId(obj.optString("backgroundStyle", BackgroundStyleId.MESH_GRADIENT.id)),
@@ -499,7 +506,10 @@ data class ThemeConfig(
                 ambientEffect = multi.firstOrNull() ?: single,
                 activeAmbientEffects = multi,
                 ambientDensity = obj.optDouble("ambientDensity", 1.0).toFloat().coerceIn(0.2f, 2f),
-                ambientSpeed = obj.optDouble("ambientSpeed", 1.0).toFloat().coerceIn(0.2f, 2f)
+                ambientSpeed = obj.optDouble("ambientSpeed", 1.0).toFloat().coerceIn(0.2f, 2f),
+                expressiveBgSaturation = obj.optDouble("expressiveBgSaturation", 0.92).toFloat().coerceIn(0.1f, 1.5f),
+                expressiveBgBrightness = obj.optDouble("expressiveBgBrightness", 0.62).toFloat().coerceIn(0.25f, 0.95f),
+                expressiveBgStrength = obj.optDouble("expressiveBgStrength", 0.88).toFloat().coerceIn(0.1f, 1.0f)
             )
         }
     }

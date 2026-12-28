@@ -2,10 +2,13 @@ package com.example.feature.player
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -104,11 +107,35 @@ import com.example.core.designsystem.skipButtonsShape
 import com.example.core.library.data.db.MoodEntity
 import com.example.core.library.data.db.NoteEntity
 import com.example.core.library.data.db.TagEntity
+import androidx.compose.ui.graphics.toArgb
 import com.example.core.ui.SonoraArtwork
 import com.example.core.ui.formatDuration
 import com.example.core.ui.squishyPress
 import kotlin.math.cos
 import kotlin.math.sin
+
+/**
+ * Zero-delay bouncy Material press response used on every Now Playing button.
+ */
+@Composable
+private fun Modifier.instantBouncyPress(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.89f
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = if (pressed) 0.7f else 0.50f,
+            stiffness = if (pressed) 1400f else 680f
+        ),
+        label = "instant_bounce_scale"
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
 
 data class NowPlayingMetaPreview(
     val moods: List<MoodEntity> = emptyList(),
@@ -151,19 +178,20 @@ fun NowPlayingDesignStage(
     lyricSnippet: String?,
     cb: NowPlayingCallbacks,
     modifier: Modifier = Modifier,
-    metaPreview: NowPlayingMetaPreview = NowPlayingMetaPreview()
+    metaPreview: NowPlayingMetaPreview = NowPlayingMetaPreview(),
+    hasLyrics: Boolean = false
 ) {
     when (design) {
-        NowPlayingDesignId.EXPRESSIVE -> ExpressiveDesign(playback, currentItem, forwardDirection, metaPreview, cb, modifier)
-        NowPlayingDesignId.MINIMAL -> MinimalDesign(playback, currentItem, forwardDirection, metaPreview, cb, modifier)
-        NowPlayingDesignId.FULL_COVER -> FullCoverDesign(playback, currentItem, forwardDirection, metaPreview, cb, modifier)
-        NowPlayingDesignId.VINYL_TURNTABLE -> VinylDesign(playback, currentItem, forwardDirection, metaPreview, cb, modifier)
-        NowPlayingDesignId.CASSETTE -> CassetteDesign(playback, currentItem, forwardDirection, metaPreview, cb, modifier)
-        NowPlayingDesignId.CARD_STACK -> CardStackDesign(playback, currentItem, forwardDirection, metaPreview, cb, modifier)
-        NowPlayingDesignId.BIG_TYPOGRAPHY -> BigTypographyDesign(playback, currentItem, forwardDirection, metaPreview, cb, modifier)
-        NowPlayingDesignId.LYRICS_FIRST -> LyricsFirstDesign(playback, currentItem, lyricSnippet, metaPreview, cb, modifier)
-        NowPlayingDesignId.GESTURE_ONLY -> GestureOnlyDesign(playback, currentItem, forwardDirection, metaPreview, cb, modifier)
-        NowPlayingDesignId.SPLIT_CONTROLS -> SplitControlsDesign(playback, currentItem, forwardDirection, metaPreview, cb, modifier)
+        NowPlayingDesignId.EXPRESSIVE -> ExpressiveDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
+        NowPlayingDesignId.MINIMAL -> MinimalDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
+        NowPlayingDesignId.FULL_COVER -> FullCoverDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
+        NowPlayingDesignId.VINYL_TURNTABLE -> VinylDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
+        NowPlayingDesignId.CASSETTE -> CassetteDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
+        NowPlayingDesignId.CARD_STACK -> CardStackDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
+        NowPlayingDesignId.BIG_TYPOGRAPHY -> BigTypographyDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
+        NowPlayingDesignId.LYRICS_FIRST -> LyricsFirstDesign(playback, currentItem, lyricSnippet, metaPreview, hasLyrics, cb, modifier)
+        NowPlayingDesignId.GESTURE_ONLY -> GestureOnlyDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
+        NowPlayingDesignId.SPLIT_CONTROLS -> SplitControlsDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
     }
 }
 
@@ -420,7 +448,7 @@ private fun TransportControls(
             color = MaterialTheme.colorScheme.secondaryContainer,
             onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); cb.onPrevious() },
             interactionSource = prevInter,
-            modifier = Modifier.size(58.dp).squishyPress(prevInter, 0.88f).testTag("np_prev_button")
+            modifier = Modifier.size(58.dp).instantBouncyPress(prevInter, 0.86f).testTag("np_prev_button")
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(28.dp))
@@ -436,7 +464,7 @@ private fun TransportControls(
             onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); cb.onTogglePlayPause() },
             interactionSource = playInter,
             modifier = (if (widePlayPill) Modifier.height(68.dp).weight(1f) else Modifier.size(76.dp))
-                .squishyPress(playInter, 0.92f)
+                .instantBouncyPress(playInter, 0.88f)
                 .testTag("np_play_pause_button")
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
@@ -444,10 +472,10 @@ private fun TransportControls(
                     if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (playback.isPlaying) "Pause" else "Play",
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(34.dp)
                 )
                 if (widePlayPill) {
-                    Text(if (playback.isPlaying) "Pause" else "Play", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimary)
+                    Text(if (playback.isPlaying) "Pause" else "Play", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
         }
@@ -458,7 +486,7 @@ private fun TransportControls(
             color = MaterialTheme.colorScheme.secondaryContainer,
             onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); cb.onNext() },
             interactionSource = nextInter,
-            modifier = Modifier.size(58.dp).squishyPress(nextInter, 0.88f).testTag("np_next_button")
+            modifier = Modifier.size(58.dp).instantBouncyPress(nextInter, 0.86f).testTag("np_next_button")
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(28.dp))
@@ -495,8 +523,8 @@ private fun TransportControls(
 }
 
 @Composable
-private fun UtilityActionStrip(playback: PlaybackUiState, cb: NowPlayingCallbacks) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun UtilityActionStrip(playback: PlaybackUiState, cb: NowPlayingCallbacks, hasLyrics: Boolean = false) {
+    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val items = listOf(
             Triple(Icons.Rounded.BarChart, "Stats", cb.onOpenStats),
             Triple(if (playback.isCurrentFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder, "Like", cb.onToggleFavorite),
@@ -506,20 +534,36 @@ private fun UtilityActionStrip(playback: PlaybackUiState, cb: NowPlayingCallback
         )
         items.forEachIndexed { idx, (icon, label, action) ->
             val liked = idx == 1 && playback.isCurrentFavorite
+            val lyricsGlow = idx == 3 && hasLyrics
+            val inter = remember { MutableInteractionSource() }
             val shape = RoundedCornerShape(
-                topStart = if (idx == 0) 22.dp else 8.dp,
-                bottomStart = if (idx == 0) 22.dp else 8.dp,
-                topEnd = if (idx == items.lastIndex) 22.dp else 8.dp,
-                bottomEnd = if (idx == items.lastIndex) 22.dp else 8.dp
+                topStart = if (idx == 0) 24.dp else 8.dp,
+                bottomStart = if (idx == 0) 24.dp else 8.dp,
+                topEnd = if (idx == items.lastIndex) 24.dp else 8.dp,
+                bottomEnd = if (idx == items.lastIndex) 24.dp else 8.dp
             )
             Surface(
                 shape = shape,
-                color = if (liked) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                color = when {
+                    liked -> MaterialTheme.colorScheme.errorContainer
+                    lyricsGlow -> MaterialTheme.colorScheme.primaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+                },
                 onClick = action,
-                modifier = Modifier.weight(1f).height(50.dp).testTag("np_action_$label")
+                interactionSource = inter,
+                modifier = Modifier.weight(1f).height(54.dp).instantBouncyPress(inter, 0.88f).testTag("np_action_$label")
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = label, tint = if (liked) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                    Icon(
+                        icon,
+                        contentDescription = label,
+                        tint = when {
+                            liked -> MaterialTheme.colorScheme.onErrorContainer
+                            lyricsGlow -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
         }
@@ -539,7 +583,8 @@ private fun ArtStage(
         targetKey = "${currentItem.instanceId}_${currentItem.trackId}",
         targetItem = currentItem,
         transitionId = SonoraTheme.tokens.themeConfig.trackTransition,
-        forwardDirection = forwardDirection
+        forwardDirection = forwardDirection,
+        frameShape = resolvedShape
     ) { artItem ->
         SonoraArtwork(
             contentUri = artItem.contentUri,
@@ -573,28 +618,49 @@ private fun ExpressiveDesign(
     item: QueueItem,
     fwd: Boolean,
     meta: NowPlayingMetaPreview,
+    hasLyrics: Boolean,
     cb: NowPlayingCallbacks,
     modifier: Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
-    val shapes = SonoraTheme.tokens.themeConfig.shapes
+    val config = SonoraTheme.tokens.themeConfig
+    val shapes = config.shapes
     val motion = SonoraTheme.tokens.motion
 
-    // Build a deep vivid artwork-tinted surface matching the reference mood.
-    val deepBg = remember(cs.primary, cs.primaryContainer, cs.surface) {
-        val base = if (cs.primaryContainer.luminance() < 0.28f) cs.primaryContainer else cs.primary
+    // Vivid, brighter HSV artwork-tinted background driven by user sliders (saturation, brightness, strength).
+    val deepBg = remember(
+        cs.primary,
+        config.expressiveBgSaturation,
+        config.expressiveBgBrightness,
+        config.expressiveBgStrength
+    ) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(cs.primary.toArgb(), hsv)
+        val sat = (hsv[1].coerceAtLeast(0.35f) * 0.45f + config.expressiveBgSaturation * 0.65f).coerceIn(0.18f, 0.96f)
+        val valB = config.expressiveBgBrightness.coerceIn(0.22f, 0.88f)
+        val vivid = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], sat, valB)))
+        val neutral = Color(0xFF14181F)
+        val strength = config.expressiveBgStrength.coerceIn(0.2f, 1f)
         Color(
-            red = (base.red * 0.42f + 0.04f).coerceIn(0f, 1f),
-            green = (base.green * 0.48f + 0.07f).coerceIn(0f, 1f),
-            blue = (base.blue * 0.50f + 0.08f).coerceIn(0f, 1f),
+            red = neutral.red + (vivid.red - neutral.red) * strength,
+            green = neutral.green + (vivid.green - neutral.green) * strength,
+            blue = neutral.blue + (vivid.blue - neutral.blue) * strength,
+            alpha = 1f
+        )
+    }
+    val bottomBg = remember(deepBg) {
+        Color(
+            red = (deepBg.red * 0.80f).coerceIn(0f, 1f),
+            green = (deepBg.green * 0.84f).coerceIn(0f, 1f),
+            blue = (deepBg.blue * 0.88f).coerceIn(0f, 1f),
             alpha = 1f
         )
     }
     val onBg = Color.White
-    val onBgMuted = Color.White.copy(alpha = 0.72f)
-    val softChipBg = Color.White.copy(alpha = 0.14f)
-    val activePillBg = Color.White.copy(alpha = 0.96f)
+    val onBgMuted = Color.White.copy(alpha = 0.84f)
+    val softChipBg = Color.White.copy(alpha = 0.19f)
+    val activePillBg = Color.White.copy(alpha = 0.97f)
     val onActivePill = deepBg
 
     val artShape: Shape = remember(shapes) {
@@ -617,23 +683,15 @@ private fun ExpressiveDesign(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        deepBg.copy(alpha = 0.96f),
-                        Color(
-                            red = (deepBg.red * 0.86f).coerceIn(0f, 1f),
-                            green = (deepBg.green * 0.90f).coerceIn(0f, 1f),
-                            blue = (deepBg.blue * 0.92f).coerceIn(0f, 1f),
-                            alpha = 1f
-                        )
-                    )
+                    colors = listOf(deepBg, bottomBg)
                 )
             )
     ) {
-        // Subtle faint circular dots like the teal reference backdrop
+        // Subtle luminous circular accents
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val dotCol = Color.White.copy(alpha = 0.075f)
+            val dotCol = Color.White.copy(alpha = 0.09f)
             drawCircle(dotCol, 5.dp.toPx(), Offset(w * 0.14f, h * 0.12f))
             drawCircle(dotCol, 3.dp.toPx(), Offset(w * 0.78f, h * 0.18f))
             drawCircle(dotCol, 4.dp.toPx(), Offset(w * 0.08f, h * 0.44f))
@@ -648,73 +706,82 @@ private fun ExpressiveDesign(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 10.dp),
+                .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top bar: translucent circular collapse button left, brush + stats + info right
+            // Top bar: translucent circular collapse button left, stats + brush + info right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val collapseInter = remember { MutableInteractionSource() }
                 Surface(
                     shape = CircleShape,
                     color = softChipBg,
                     onClick = cb.onCollapse,
-                    modifier = Modifier.size(48.dp).testTag("np_collapse_button")
+                    interactionSource = collapseInter,
+                    modifier = Modifier.size(48.dp).instantBouncyPress(collapseInter, 0.86f).testTag("np_collapse_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Collapse", tint = onBg, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Collapse", tint = onBg, modifier = Modifier.size(28.dp))
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val statsInter = remember { MutableInteractionSource() }
                     Surface(
                         shape = CircleShape,
                         color = softChipBg,
                         onClick = cb.onOpenStats,
-                        modifier = Modifier.size(48.dp).testTag("np_stats_top_button")
+                        interactionSource = statsInter,
+                        modifier = Modifier.size(48.dp).instantBouncyPress(statsInter, 0.86f).testTag("np_stats_top_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.BarChart, contentDescription = "Track stats", tint = onBg, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.BarChart, contentDescription = "Track stats", tint = onBg, modifier = Modifier.size(23.dp))
                         }
                     }
+                    val brushInter = remember { MutableInteractionSource() }
                     Surface(
                         shape = CircleShape,
                         color = softChipBg,
                         onClick = cb.onOpenDesignPicker,
-                        modifier = Modifier.size(48.dp).testTag("np_design_brush_button")
+                        interactionSource = brushInter,
+                        modifier = Modifier.size(48.dp).instantBouncyPress(brushInter, 0.86f).testTag("np_design_brush_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Brush, contentDescription = "Choose Now Playing design", tint = onBg, modifier = Modifier.size(21.dp))
+                            Icon(Icons.Rounded.Brush, contentDescription = "Choose Now Playing design", tint = onBg, modifier = Modifier.size(22.dp))
                         }
                     }
+                    val infoInter = remember { MutableInteractionSource() }
                     Surface(
                         shape = CircleShape,
                         color = softChipBg,
                         onClick = cb.onOpenSongInfo,
-                        modifier = Modifier.size(48.dp).testTag("np_info_button")
+                        interactionSource = infoInter,
+                        modifier = Modifier.size(48.dp).instantBouncyPress(infoInter, 0.86f).testTag("np_info_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Info, contentDescription = "Song info", tint = onBg, modifier = Modifier.size(21.dp))
+                            Icon(Icons.Rounded.Info, contentDescription = "Song info", tint = onBg, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.weight(0.55f))
+            Spacer(modifier = Modifier.weight(0.38f))
 
             // Large centered shaped artwork
             ArtStage(item, fwd, 286, shape = artShape)
 
-            Spacer(modifier = Modifier.weight(0.45f))
+            Spacer(modifier = Modifier.weight(0.30f))
 
-            // Centered bold white title & muted artist
+            // Shifted slightly up: extra-bold rounded title + slightly bold artist & album
             Text(
                 text = item.title,
                 style = MaterialTheme.typography.headlineLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 27.sp,
-                    lineHeight = 33.sp
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 30.sp,
+                    lineHeight = 35.sp,
+                    letterSpacing = (-0.5).sp
                 ),
                 color = onBg,
                 textAlign = TextAlign.Center,
@@ -723,14 +790,41 @@ private fun ExpressiveDesign(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = item.artist.ifBlank { "Unknown artist" },
-                style = MaterialTheme.typography.titleMedium,
-                color = onBgMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(enabled = item.artist.isNotBlank()) { cb.onOpenArtist(item.artist) }
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = item.artist.ifBlank { "Unknown artist" },
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp
+                    ),
+                    color = onBgMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(enabled = item.artist.isNotBlank()) { cb.onOpenArtist(item.artist) }
+                )
+                if (item.album.isNotBlank()) {
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = onBgMuted.copy(alpha = 0.65f)
+                    )
+                    Text(
+                        text = item.album,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        ),
+                        color = onBgMuted.copy(alpha = 0.86f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { cb.onOpenAlbum(item.album) }
+                    )
+                }
+            }
 
             // Moods, tags, and note preview (hidden when empty)
             if (!meta.isEmpty) {
@@ -743,7 +837,7 @@ private fun ExpressiveDesign(
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.weight(0.32f))
 
             // Asymmetrical Row 1: wide Play/Pause pill with text on LEFT + scalloped Next button on RIGHT
             Row(
@@ -769,7 +863,7 @@ private fun ExpressiveDesign(
                     modifier = Modifier
                         .weight(1f)
                         .height(74.dp)
-                        .squishyPress(playInter, 0.94f)
+                        .instantBouncyPress(playInter, 0.92f)
                         .testTag("np_play_pause_button")
                 ) {
                     Row(
@@ -780,11 +874,11 @@ private fun ExpressiveDesign(
                             imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playback.isPlaying) "Pause" else "Play",
                             tint = onActivePill,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                         Text(
                             text = if (playback.isPlaying) "Pause" else "Play",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                             color = onActivePill
                         )
                     }
@@ -801,7 +895,7 @@ private fun ExpressiveDesign(
                     interactionSource = nextInter,
                     modifier = Modifier
                         .size(76.dp)
-                        .squishyPress(nextInter, 0.88f)
+                        .instantBouncyPress(nextInter, 0.85f)
                         .testTag("np_next_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -809,7 +903,7 @@ private fun ExpressiveDesign(
                             imageVector = Icons.Rounded.SkipNext,
                             contentDescription = "Next",
                             tint = onBg,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                     }
                 }
@@ -834,7 +928,7 @@ private fun ExpressiveDesign(
                     interactionSource = prevInter,
                     modifier = Modifier
                         .size(72.dp)
-                        .squishyPress(prevInter, 0.88f)
+                        .instantBouncyPress(prevInter, 0.85f)
                         .testTag("np_prev_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -842,7 +936,7 @@ private fun ExpressiveDesign(
                             imageVector = Icons.Rounded.SkipPrevious,
                             contentDescription = "Previous",
                             tint = onBg,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                     }
                 }
@@ -852,17 +946,17 @@ private fun ExpressiveDesign(
                     onSeekTo = cb.onSeekTo,
                     tint = onBgMuted,
                     activeColor = onBg,
-                    inactiveColor = Color.White.copy(alpha = 0.24f),
+                    inactiveColor = Color.White.copy(alpha = 0.28f),
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Connected bottom segmented button group (Shuffle, Like, Organize, Lyrics, Repeat, Queue)
+            // Lifted, bolder connected bottom segmented button group with glowing Lyrics accent when available
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val shuffleOn = playback.shuffleMode != SonoraShuffleMode.OFF
                 val repeatOn = playback.repeatMode != SonoraRepeatMode.OFF
@@ -915,12 +1009,12 @@ private fun ExpressiveDesign(
                 ExpressiveGroupButton(
                     icon = Icons.Rounded.Lyrics,
                     label = "Lyrics",
-                    active = false,
+                    active = hasLyrics,
                     index = 3,
                     count = 6,
-                    activeBg = activePillBg,
+                    activeBg = cs.primaryContainer,
                     inactiveBg = softChipBg,
-                    activeTint = onActivePill,
+                    activeTint = cs.onPrimaryContainer,
                     inactiveTint = onBg,
                     onClick = cb.onOpenLyrics,
                     modifier = Modifier.weight(1f)
@@ -959,6 +1053,7 @@ private fun ExpressiveDesign(
                     modifier = Modifier.weight(1f)
                 )
             }
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }
@@ -979,18 +1074,25 @@ private fun ExpressiveGroupButton(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null
 ) {
+    val inter = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(
-        topStart = if (index == 0) 26.dp else 7.dp,
-        bottomStart = if (index == 0) 26.dp else 7.dp,
-        topEnd = if (index == count - 1) 26.dp else 7.dp,
-        bottomEnd = if (index == count - 1) 26.dp else 7.dp
+        topStart = if (index == 0) 28.dp else 9.dp,
+        bottomStart = if (index == 0) 28.dp else 9.dp,
+        topEnd = if (index == count - 1) 28.dp else 9.dp,
+        bottomEnd = if (index == count - 1) 28.dp else 9.dp
     )
     Box(
         modifier = modifier
-            .height(54.dp)
+            .height(58.dp)
+            .instantBouncyPress(inter, 0.85f)
             .clip(shape)
             .background(if (active) activeBg else inactiveBg)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = inter,
+                indication = androidx.compose.material3.ripple(bounded = true),
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("np_action_$label"),
         contentAlignment = Alignment.Center
     ) {
@@ -998,14 +1100,14 @@ private fun ExpressiveGroupButton(
             imageVector = icon,
             contentDescription = label,
             tint = if (active) activeTint else inactiveTint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(25.dp)
         )
     }
 }
 
 // 2. Minimal
 @Composable
-private fun MinimalDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun MinimalDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
     Column(
         modifier = modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1024,13 +1126,13 @@ private fun MinimalDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boole
         Spacer(modifier = Modifier.height(20.dp))
         TransportControls(playback, cb, widePlayPill = false)
         Spacer(modifier = Modifier.weight(1f))
-        UtilityActionStrip(playback, cb)
+        UtilityActionStrip(playback, cb, hasLyrics)
     }
 }
 
 // 3. Full cover
 @Composable
-private fun FullCoverDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun FullCoverDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
     Box(modifier = modifier.fillMaxSize()) {
         SonoraTrackTransition(
             targetKey = "${item.instanceId}_${item.trackId}",
@@ -1065,8 +1167,8 @@ private fun FullCoverDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boo
                     TappableTitleArtist(item, cb, textAlign = TextAlign.Start)
                     SongMetaPreviewStrip(meta, onEdit = cb.onOpenOrganize)
                     SeekBarBlock(playback, cb.onSeekTo)
-                    TransportControls(playback, cb, widePlayPill = true)
-                    UtilityActionStrip(playback, cb)
+                    TransportControls(playback, cb, widePlayPill = false)
+                    UtilityActionStrip(playback, cb, hasLyrics)
                 }
             }
         }
@@ -1075,7 +1177,7 @@ private fun FullCoverDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boo
 
 // 4. Vinyl turntable
 @Composable
-private fun VinylDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun VinylDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
     val spin = if (playback.isPlaying && !SonoraTheme.tokens.motion.reduceMotion) {
         val inf = rememberInfiniteTransition(label = "vinyl_spin")
         val a by inf.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart), label = "deg")
@@ -1112,13 +1214,13 @@ private fun VinylDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean
         Spacer(modifier = Modifier.height(12.dp))
         TransportControls(playback, cb, widePlayPill = false)
         Spacer(modifier = Modifier.height(14.dp))
-        UtilityActionStrip(playback, cb)
+        UtilityActionStrip(playback, cb, hasLyrics)
     }
 }
 
 // 5. Cassette deck
 @Composable
-private fun CassetteDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun CassetteDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
     val spin = if (playback.isPlaying && !SonoraTheme.tokens.motion.reduceMotion) {
         val inf = rememberInfiniteTransition(label = "reel_spin")
         val a by inf.animateFloat(0f, 360f, infiniteRepeatable(tween(4500, easing = LinearEasing), RepeatMode.Restart), label = "reel_deg")
@@ -1156,9 +1258,9 @@ private fun CassetteDesign(playback: PlaybackUiState, item: QueueItem, fwd: Bool
         Spacer(modifier = Modifier.height(16.dp))
         SeekBarBlock(playback, cb.onSeekTo)
         Spacer(modifier = Modifier.height(14.dp))
-        TransportControls(playback, cb, widePlayPill = true)
+        TransportControls(playback, cb, widePlayPill = false)
         Spacer(modifier = Modifier.height(14.dp))
-        UtilityActionStrip(playback, cb)
+        UtilityActionStrip(playback, cb, hasLyrics)
     }
 }
 
@@ -1182,7 +1284,7 @@ private fun Reel(rotationDeg: Float) {
 
 // 6. Card stack
 @Composable
-private fun CardStackDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun CardStackDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
     val prevItem = playback.queue.getOrNull(playback.currentIndex - 1)
     val nextItem = playback.queue.getOrNull(playback.currentIndex + 1)
     Column(
@@ -1213,15 +1315,15 @@ private fun CardStackDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boo
         Spacer(modifier = Modifier.height(16.dp))
         SeekBarBlock(playback, cb.onSeekTo)
         Spacer(modifier = Modifier.height(12.dp))
-        TransportControls(playback, cb, widePlayPill = true)
+        TransportControls(playback, cb, widePlayPill = false)
         Spacer(modifier = Modifier.height(14.dp))
-        UtilityActionStrip(playback, cb)
+        UtilityActionStrip(playback, cb, hasLyrics)
     }
 }
 
 // 7. Big typography
 @Composable
-private fun BigTypographyDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun BigTypographyDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
     Column(
         modifier = modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween
@@ -1253,15 +1355,15 @@ private fun BigTypographyDesign(playback: PlaybackUiState, item: QueueItem, fwd:
         }
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SeekBarBlock(playback, cb.onSeekTo)
-            TransportControls(playback, cb, widePlayPill = true)
-            UtilityActionStrip(playback, cb)
+            TransportControls(playback, cb, widePlayPill = false)
+            UtilityActionStrip(playback, cb, hasLyrics)
         }
     }
 }
 
 // 8. Lyrics first
 @Composable
-private fun LyricsFirstDesign(playback: PlaybackUiState, item: QueueItem, lyricSnippet: String?, meta: NowPlayingMetaPreview, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun LyricsFirstDesign(playback: PlaybackUiState, item: QueueItem, lyricSnippet: String?, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
     Column(
         modifier = modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween
@@ -1297,15 +1399,15 @@ private fun LyricsFirstDesign(playback: PlaybackUiState, item: QueueItem, lyricS
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SeekBarBlock(playback, cb.onSeekTo)
-            TransportControls(playback, cb, widePlayPill = true)
-            UtilityActionStrip(playback, cb)
+            TransportControls(playback, cb, widePlayPill = false)
+            UtilityActionStrip(playback, cb, hasLyrics)
         }
     }
 }
 
 // 9. Gesture only
 @Composable
-private fun GestureOnlyDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun GestureOnlyDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
     var dragAccum by remember { mutableFloatStateOf(0f) }
     Box(
         modifier = modifier
@@ -1347,7 +1449,7 @@ private fun GestureOnlyDesign(playback: PlaybackUiState, item: QueueItem, fwd: B
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SeekBarBlock(playback, cb.onSeekTo)
-                UtilityActionStrip(playback, cb)
+                UtilityActionStrip(playback, cb, hasLyrics)
             }
         }
     }
@@ -1355,7 +1457,7 @@ private fun GestureOnlyDesign(playback: PlaybackUiState, item: QueueItem, fwd: B
 
 // 10. Split controls (one-handed)
 @Composable
-private fun SplitControlsDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun SplitControlsDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
     Column(
         modifier = modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.SpaceBetween
@@ -1379,8 +1481,8 @@ private fun SplitControlsDesign(playback: PlaybackUiState, item: QueueItem, fwd:
         GlassSurface(shape = RoundedCornerShape(30.dp), tintColor = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SeekBarBlock(playback, cb.onSeekTo)
-                TransportControls(playback, cb, widePlayPill = true)
-                UtilityActionStrip(playback, cb)
+                TransportControls(playback, cb, widePlayPill = false)
+                UtilityActionStrip(playback, cb, hasLyrics)
             }
         }
     }

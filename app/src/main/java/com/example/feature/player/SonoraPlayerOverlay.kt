@@ -78,12 +78,18 @@ import com.example.core.library.data.db.PlayEventEntity
 import com.example.core.library.data.db.TagEntity
 import com.example.core.library.data.db.TrackPlayStatsSummary
 import com.example.core.library.sorting.ListSortOption
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import com.example.core.ui.ArtworkPreloader
 import com.example.core.ui.SonoraArtwork
 import com.example.core.ui.squishyPress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 enum class PlayerSheetValue { COLLAPSED, EXPANDED }
 
@@ -137,6 +143,7 @@ fun SonoraPlayerOverlay(
     trackGenre: String = "",
     trackComposer: String = "",
     lyricSnippet: String? = null,
+    hasLyrics: Boolean = false,
     onSetRating: (Float) -> Unit = {},
     onAddBookmark: (Long, String) -> Unit = { _, _ -> },
     onDeleteBookmark: (Long) -> Unit = {},
@@ -155,20 +162,33 @@ fun SonoraPlayerOverlay(
     onSelectNowPlayingDesign: (NowPlayingDesignId) -> Unit = {}
 ) {
     val currentItem = playback.currentItem ?: return
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val tokens = SonoraTheme.tokens
     val config = tokens.themeConfig
 
+    // Preload previous/next queue artwork into Coil memory cache so transitions never flash placeholder!
+    LaunchedEffect(playback.currentIndex, playback.queue.size) {
+        if (playback.queue.isNotEmpty()) {
+            ArtworkPreloader.preloadNeighbors(
+                context = context,
+                items = playback.queue.map { Triple(it.contentUri, it.filePath, it.albumId) },
+                currentIndex = playback.currentIndex,
+                nowPlayingPx = 720
+            )
+        }
+    }
+
     val decay = rememberSplineBasedDecay<Float>()
     val draggableState = remember {
         AnchoredDraggableState(
             initialValue = PlayerSheetValue.COLLAPSED,
-            positionalThreshold = { dist: Float -> dist * 0.35f },
-            velocityThreshold = { with(density) { 125.dp.toPx() } },
+            positionalThreshold = { dist: Float -> dist * 0.30f },
+            velocityThreshold = { with(density) { 120.dp.toPx() } },
             snapAnimationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessMediumLow
+                dampingRatio = 0.78f,
+                stiffness = 380f
             ),
             decayAnimationSpec = decay
         )
@@ -254,13 +274,17 @@ fun SonoraPlayerOverlay(
         val miniArtShape = remember(config.shapes) { config.shapes.miniPlayerArtShape() }
         val cs = MaterialTheme.colorScheme
         val expandedActive by remember {
-            derivedStateOf { progressProvider() > 0.08f }
+            derivedStateOf {
+                progressProvider() > 0.01f || draggableState.targetValue == PlayerSheetValue.EXPANDED
+            }
         }
         val miniInteractive by remember {
-            derivedStateOf { progressProvider() < 0.35f }
+            derivedStateOf {
+                progressProvider() < 0.22f && draggableState.targetValue == PlayerSheetValue.COLLAPSED
+            }
         }
         val bgAnimActive by remember {
-            derivedStateOf { progressProvider() > 0.55f }
+            derivedStateOf { progressProvider() > 0.50f }
         }
 
         // Scrim drawn strictly in draw phase
@@ -280,16 +304,17 @@ fun SonoraPlayerOverlay(
             derivedStateOf { progressProvider() > 0.72f }
         }
         val miniVisible by remember {
-            derivedStateOf { progressProvider() < 0.45f }
+            derivedStateOf { progressProvider() < 0.28f }
         }
 
-        // ONE continuous container whose bounds, margins, and corner radius interpolate in layout/draw phases!
+        // ONE continuous water-glass bubble container whose bounds, margins, specular rim, and corner radius morph seamlessly!
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layout { measurable, constraints ->
                     val p = progressProvider()
-                    val hPad = lerp(miniMarginPx, 0f, p).roundToInt()
+                    val bubbleBulge = sin(p * Math.PI).toFloat()
+                    val hPad = (lerp(miniMarginPx, 0f, p) * (1f - bubbleBulge * 0.28f)).coerceAtLeast(0f).roundToInt()
                     val top = lerp(miniTopPx, 0f, p).roundToInt()
                     val height = lerp(miniHeightPx, constraints.maxHeight.toFloat(), p).roundToInt()
                         .coerceIn(1, constraints.maxHeight)
@@ -302,7 +327,9 @@ fun SonoraPlayerOverlay(
                     }
                 }
                 .graphicsLayer {
-                    val corner = lerp(miniCornerPx, 0f, progressProvider())
+                    val p = progressProvider()
+                    val bubbleArc = sin(p * Math.PI).toFloat()
+                    val corner = lerp(miniCornerPx, 0f, p) + bubbleArc * 22f
                     shape = RoundedCornerShape(corner)
                     clip = true
                 }
@@ -311,16 +338,36 @@ fun SonoraPlayerOverlay(
                         Modifier.sonoraGlass(
                             shape = containerCornerShape,
                             tintColor = cs.surfaceContainerHigh,
-                            allowLens = false
+                            allowLens = true
                         )
                     } else {
                         Modifier.background(cs.surface)
                     }
                 )
+                .drawWithContent {
+                    drawContent()
+                    val p = progressProvider()
+                    if (p in 0.03f..0.94f) {
+                        // Luminous liquid water-glass bubble specular rim during transition
+                        val rimAlpha = sin(p * Math.PI).toFloat() * 0.58f
+                        val corner = lerp(miniCornerPx, 0f, p) + sin(p * Math.PI).toFloat() * 22f
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = rimAlpha),
+                                    cs.primary.copy(alpha = rimAlpha * 0.45f),
+                                    Color.White.copy(alpha = rimAlpha * 0.72f)
+                                )
+                            ),
+                            cornerRadius = CornerRadius(corner, corner),
+                            style = Stroke(width = 2.2.dp.toPx())
+                        )
+                    }
+                }
                 .drawBehind {
                     // Blend smoothly into full Now Playing surface as it expands.
                     val p = progressProvider()
-                    val overlayAlpha = ((p - 0.15f) / 0.55f).coerceIn(0f, 1f)
+                    val overlayAlpha = ((p - 0.14f) / 0.54f).coerceIn(0f, 1f)
                     if (overlayAlpha > 0f) {
                         drawRect(cs.surface.copy(alpha = overlayAlpha))
                     }
@@ -396,13 +443,17 @@ fun SonoraPlayerOverlay(
                     lyricSnippet = lyricSnippet,
                     cb = callbacks,
                     metaPreview = metaPreview,
+                    hasLyrics = hasLyrics || !lyricSnippet.isNullOrBlank(),
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             val p = progressProvider()
-                            val a = ((p - 0.20f) / 0.72f).coerceIn(0f, 1f)
+                            val a = ((p - 0.08f) / 0.52f).coerceIn(0f, 1f)
+                            val sc = lerp(0.92f, 1f, a)
                             alpha = a
-                            translationY = (1f - a) * 36f
+                            scaleX = sc
+                            scaleY = sc
+                            translationY = (1f - a) * 28f
                         }
                 )
 

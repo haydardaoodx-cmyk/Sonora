@@ -159,7 +159,8 @@ interface PlaylistDao {
     @Query(
         """
         SELECT p.id, p.name, p.description, p.isSmart, p.isPinned,
-               COUNT(pt.fingerprint) AS trackCount
+               COUNT(pt.fingerprint) AS trackCount,
+               p.smartRuleJson, p.createdAtMs, p.updatedAtMs
         FROM playlists p
         LEFT JOIN playlist_tracks pt ON p.id = pt.playlistId
         GROUP BY p.id

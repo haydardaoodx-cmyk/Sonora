@@ -44,6 +44,9 @@ import com.example.core.library.data.prefs.SonoraSettings
 import com.example.core.library.scanner.DiscoveredFolder
 import com.example.core.library.scanner.LibraryScanWorker
 import com.example.core.library.search.ParsedSearchQuery
+import com.example.core.library.playlists.SmartEvalContext
+import com.example.core.library.playlists.SmartPlaylistEngine
+import com.example.core.library.playlists.SmartPlaylistSpec
 import com.example.core.library.sorting.ListSortOption
 import com.example.core.library.sorting.SortListKeys
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -180,6 +183,77 @@ class SonoraViewModel @Inject constructor(
         ArtistIndex.build(tracks, mvConfig)
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ArtistIndex.Empty)
+
+    // Live resolved tracks for EVERY smart playlist (evaluated off main thread from tags/moods/notes/personal state).
+    private val smartEvalContext: StateFlow<SmartEvalContext> = combine(
+        hub.personalStates,
+        tags,
+        hub.trackTags,
+        moods,
+        hub.trackMoods
+    ) { personal, tagList, tTags, moodList, tMoods ->
+        arrayOf<Any>(personal, tagList, tTags, moodList, tMoods)
+    }.combine(hub.allNotes) { arr, noteList ->
+        @Suppress("UNCHECKED_CAST")
+        SmartEvalContext.build(
+            personal = arr[0] as List<com.example.core.library.data.db.TrackPersonalStateEntity>,
+            tags = arr[1] as List<TagEntity>,
+            trackTags = arr[2] as List<com.example.core.library.data.db.TrackTagCrossRef>,
+            moods = arr[3] as List<MoodEntity>,
+            trackMoods = arr[4] as List<com.example.core.library.data.db.TrackMoodCrossRef>,
+            notes = noteList
+        )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            SmartEvalContext(emptyMap(), emptyMap(), emptyMap(), emptyMap())
+        )
+
+    val resolvedSmartPlaylistTracks: StateFlow<Map<Long, List<TrackEntity>>> = combine(
+        playlists,
+        allTracks,
+        smartEvalContext
+    ) { playlistList, tracks, ctx ->
+        if (tracks.isEmpty()) return@combine emptyMap()
+        val smartOnly = playlistList.filter { it.isSmart }
+        if (smartOnly.isEmpty()) return@combine emptyMap()
+        smartOnly.associate { pl ->
+            val spec = SmartPlaylistSpec.fromJson(pl.smartRuleJson)
+            pl.id to SmartPlaylistEngine.evaluate(tracks, spec, ctx)
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    // Ordered track list preview (up to 4 distinct-album tracks) per playlist ID for dynamic 2x2 collage covers.
+    val playlistCoverTracks: StateFlow<Map<Long, List<TrackEntity>>> = combine(
+        playlists,
+        allTracks,
+        hub.allPlaylistTrackRefs,
+        resolvedSmartPlaylistTracks
+    ) { playlistList, tracks, refs, smartMap ->
+        val byFp = tracks.associateBy { it.fingerprint }
+        val refsByPl = refs.groupBy { it.playlistId }
+        playlistList.associate { pl ->
+            val plTracks = if (pl.isSmart) {
+                smartMap[pl.id].orEmpty()
+            } else {
+                refsByPl[pl.id].orEmpty().sortedBy { it.position }.mapNotNull { byFp[it.fingerprint] }
+            }
+            val distinctAlbumTracks = plTracks
+                .distinctBy { t ->
+                    when {
+                        t.albumId != null && t.albumId > 0L -> "aid:${t.albumId}"
+                        t.album.isNotBlank() -> "alb:${t.album.trim().lowercase()}"
+                        else -> "uri:${t.contentUri}"
+                    }
+                }
+                .take(4)
+            val chosen = if (distinctAlbumTracks.size >= 4) distinctAlbumTracks else plTracks.take(4)
+            pl.id to chosen
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     private var searchJob: Job? = null
 
@@ -366,6 +440,22 @@ class SonoraViewModel @Inject constructor(
     // Navigation tabs (Phase 5)
     fun saveNavTabs(order: List<NavTab>, visibleIds: Set<String>) {
         viewModelScope.launch { settingsRepo.saveNavTabs(order, visibleIds) }
+    }
+
+    fun setHomeTabId(tabId: String) {
+        viewModelScope.launch { settingsRepo.setHomeTabId(tabId) }
+    }
+
+    fun setPreferLrcOverEmbedded(preferLrc: Boolean) {
+        viewModelScope.launch { settingsRepo.setPreferLrcOverEmbedded(preferLrc) }
+    }
+
+    fun setPlaylistOrderIds(ids: List<Long>) {
+        viewModelScope.launch { settingsRepo.setPlaylistOrderIds(ids) }
+    }
+
+    fun setPlaylistCoverUri(playlistId: Long, uri: String?) {
+        viewModelScope.launch { settingsRepo.setPlaylistCoverUri(playlistId, uri) }
     }
 
     // Per-list sorting (Phase 7) — sorting Queue never restarts the current track

@@ -15,11 +15,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
@@ -94,6 +96,7 @@ fun <T> SonoraTrackTransition(
     transitionId: TrackTransitionId,
     forwardDirection: Boolean,
     modifier: Modifier = Modifier,
+    frameShape: Shape? = null,
     content: @Composable (T) -> Unit
 ) {
     val reduceMotion = SonoraTheme.tokens.motion.reduceMotion
@@ -139,7 +142,7 @@ fun <T> SonoraTrackTransition(
                 progress.snapTo(0f)
                 progress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 390, easing = FastOutSlowInEasing)
                 )
                 outgoingItem = null
             }
@@ -159,7 +162,11 @@ fun <T> SonoraTrackTransition(
         } else null
     }
 
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier
+            .then(if (frameShape != null) Modifier.clip(frameShape) else Modifier.clip(RectangleShape))
+            .clipToBounds()
+    ) {
         val out = outgoingItem
         val dir = activeDir
         val tx = activeTransition

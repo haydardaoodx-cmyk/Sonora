@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -164,29 +165,32 @@ fun SonoraFloatingBottomBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            GlassSurface(
-                shape = barShape,
-                tintColor = cs.surfaceContainerHigh,
-                allowLens = false,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(68.dp)
-                    .combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongPressEditTabs()
-                        }
-                    )
-                    .testTag("floating_bottom_bar")
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
+                GlassSurface(
+                    shape = barShape,
+                    tintColor = cs.surfaceContainerHigh,
+                    allowLens = true,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight()
-                        .onSizeChanged { viewportWidthPx = it.width }
+                        .wrapContentWidth()
+                        .height(68.dp)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLongPressEditTabs()
+                            }
+                        )
+                        .testTag("floating_bottom_bar")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .onSizeChanged { viewportWidthPx = it.width }
                         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                         .drawWithContent {
                             drawContent()
@@ -330,6 +334,7 @@ fun SonoraFloatingBottomBar(
                     }
                 }
             }
+            }
 
             // Crisp M3 Expressive Search button harmonized with primary/secondary palette (no muddy tint).
             val searchInteraction = remember { MutableInteractionSource() }
@@ -391,6 +396,8 @@ fun SonoraFloatingBottomBar(
 fun EditTabsSheet(
     tabOrder: List<NavTab>,
     visibleIds: Set<String>,
+    homeTabId: String = NavTab.HOME.id,
+    onSetHomeTab: (String) -> Unit = {},
     onSave: (List<NavTab>, Set<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -423,7 +430,7 @@ fun EditTabsSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Drag handles to reorder. Keep at least 2 tabs visible.",
+                text = "Drag handles to reorder. Tap the home icon to pick your start screen. Keep at least 2 visible.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
@@ -487,6 +494,23 @@ fun EditTabsSheet(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f)
                                 )
+                                if (isOn) {
+                                    val isHome = tab.id == homeTabId
+                                    IconButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetHomeTab(tab.id)
+                                        },
+                                        modifier = Modifier.testTag("edit_tab_home_${tab.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isHome) Icons.Rounded.Home else Icons.Outlined.Home,
+                                            contentDescription = if (isHome) "${tab.label} is Home screen" else "Set ${tab.label} as Home screen",
+                                            tint = if (isHome) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                                 Switch(
                                     checked = isOn,
                                     enabled = !disableToggle,
@@ -495,6 +519,10 @@ fun EditTabsSheet(
                                         if (next.size >= 2) {
                                             visible = next
                                             onSave(order, next)
+                                            if (!checked && tab.id == homeTabId) {
+                                                val fallback = order.firstOrNull { it.id in next }?.id ?: NavTab.HOME.id
+                                                onSetHomeTab(fallback)
+                                            }
                                         }
                                     },
                                     modifier = Modifier.testTag("edit_tab_switch_${tab.id}")

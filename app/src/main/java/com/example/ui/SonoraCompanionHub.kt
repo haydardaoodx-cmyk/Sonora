@@ -135,6 +135,9 @@ class SonoraCompanionHub(
     fun observePlaylistTrackRefs(playlistId: Long): Flow<List<PlaylistTrackCrossRef>> =
         phaseDao.observePlaylistTracks(playlistId)
 
+    val allPlaylistTrackRefs: StateFlow<List<PlaylistTrackCrossRef>> = phaseDao.observeAllPlaylistTracks()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // --- Phase 3: Playlists & Folders & Import/Export ---
     fun createPlaylistWithMeta(
         name: String,

@@ -141,13 +141,13 @@ fun Modifier.sonoraGlass(
 
     return when (effectiveStyle) {
         GlassStyle.FROSTED -> {
-            val base = this.clip(shape)
+            val base = this.clip(shape).background(tintColor.copy(alpha = (tintAlpha * 0.38f).coerceIn(0.24f, 0.62f)))
             val blurred = if (hazeState != null && tokens.canBlur) {
                 base.hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = tintColor,
-                        tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.76f).coerceIn(0.22f, 0.86f))),
+                        tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.72f).coerceIn(0.24f, 0.84f))),
                         blurRadius = radiusDp.dp,
                         noiseFactor = noise.coerceIn(0f, 0.08f)
                     )
@@ -162,21 +162,22 @@ fun Modifier.sonoraGlass(
             if (canUseLiquidBackdrop && layerBackdrop != null) {
                 // Do NOT pre-clip before drawBackdrop so refraction & specular rim render cleanly.
                 // Guard lens strictly to API 33+ and clamp refraction to prevent RenderNode/AGSL crashes.
-                val safeBlurDp = (radiusDp * 0.42f).coerceIn(4f, 18f)
-                val safeRefractionHeightDp = (radiusDp * 0.45f).coerceIn(6f, 12f)
-                val safeRefractionAmountDp = (radiusDp * 0.85f).coerceIn(10f, 20f)
+                val safeBlurDp = (radiusDp * 0.34f).coerceIn(3f, 14f)
+                val safeRefractionHeightDp = (radiusDp * 0.52f).coerceIn(7f, 16f)
+                val safeRefractionAmountDp = (radiusDp * 1.15f).coerceIn(12f, 26f)
+                val surfaceTintAlpha = (tintAlpha * 0.24f).coerceIn(0.08f, 0.34f)
                 this.drawBackdrop(
                     backdrop = layerBackdrop,
                     shape = { shape },
                     effects = {
                         vibrancy()
                         blur(safeBlurDp.dp.toPx())
-                        if (allowLens && size.minDimension > safeRefractionHeightDp.dp.toPx() * 2.5f) {
+                        if (allowLens && size.minDimension >= safeRefractionHeightDp.dp.toPx() * 2.1f) {
                             lens(
                                 refractionHeight = safeRefractionHeightDp.dp.toPx(),
                                 refractionAmount = safeRefractionAmountDp.dp.toPx(),
                                 depthEffect = true,
-                                chromaticAberration = false
+                                chromaticAberration = size.minDimension >= 44.dp.toPx()
                             )
                         }
                     },
@@ -184,21 +185,28 @@ fun Modifier.sonoraGlass(
                     shadow = { null },
                     innerShadow = { null },
                     onDrawSurface = {
+                        // Subtle translucent glass tint + crisp specular top-edge sheen so glass never looks hollow
+                        drawRect(color = tintColor.copy(alpha = surfaceTintAlpha))
                         drawRect(
-                            color = tintColor.copy(
-                                alpha = (tintAlpha * 0.34f).coerceIn(0.10f, 0.50f)
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isDark) 0.16f else 0.38f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = if (isDark) 0.06f else 0.18f)
+                                )
                             )
                         )
                     }
-                )
+                ).border(BorderStroke(1.dp, edgeBrush), shape)
             } else if (hazeState != null && tokens.canBlur && allowBackdrop) {
                 this.clip(shape)
+                    .background(tintColor.copy(alpha = (tintAlpha * 0.36f).coerceIn(0.22f, 0.56f)))
                     .hazeEffect(
                         state = hazeState,
                         style = HazeStyle(
-                            backgroundColor = Color.Transparent,
-                            tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.42f).coerceIn(0.16f, 0.60f))),
-                            blurRadius = (radiusDp * 0.65f).dp,
+                            backgroundColor = tintColor.copy(alpha = 0.26f),
+                            tint = HazeTint(tintColor.copy(alpha = (tintAlpha * 0.38f).coerceIn(0.18f, 0.54f))),
+                            blurRadius = (radiusDp * 0.68f).dp,
                             noiseFactor = 0f
                         )
                     )
@@ -306,15 +314,15 @@ fun Modifier.sonoraGlass(
         }
 
         GlassStyle.CLEAR_GLASS -> {
-            val clearTint = (tintAlpha * 0.22f).coerceIn(0.06f, 0.28f)
-            val base = this.clip(shape)
+            val clearTint = (tintAlpha * 0.24f).coerceIn(0.10f, 0.30f)
+            val base = this.clip(shape).background(tintColor.copy(alpha = clearTint * 0.85f))
             val blurred = if (hazeState != null && tokens.canBlur) {
                 base.hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
-                        backgroundColor = Color.Transparent,
+                        backgroundColor = tintColor.copy(alpha = 0.16f),
                         tint = HazeTint(tintColor.copy(alpha = clearTint)),
-                        blurRadius = (radiusDp * 0.30f).coerceAtLeast(3f).dp,
+                        blurRadius = (radiusDp * 0.32f).coerceAtLeast(3f).dp,
                         noiseFactor = 0f
                     )
                 )

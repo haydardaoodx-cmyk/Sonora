@@ -92,7 +92,8 @@ fun LyricsScreen(
     contentUri: String = "",
     filePath: String = "",
     lyricsFolderTreeUri: String = "",
-    onLyricsFolderSelected: (String) -> Unit = {}
+    onLyricsFolderSelected: (String) -> Unit = {},
+    preferLrcOverEmbedded: Boolean = true
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
@@ -100,6 +101,8 @@ fun LyricsScreen(
     val listState = rememberLazyListState()
 
     var mode by remember { mutableIntStateOf(0) } // 0 = Read, 1 = Edit, 2 = Sync Tapper
+    var preferSyncedView by remember { mutableStateOf(true) }
+    var loadedBundle by remember { mutableStateOf<com.example.core.companion.LyricsBundle?>(null) }
     var lrcDraft by remember(savedLyrics) { mutableStateOf(savedLyrics?.lrcContent.orEmpty()) }
     var transDraft by remember(savedLyrics) { mutableStateOf(savedLyrics?.translationContent.orEmpty()) }
     var trlitDraft by remember(savedLyrics) { mutableStateOf(savedLyrics?.transliterationContent.orEmpty()) }
@@ -109,22 +112,55 @@ fun LyricsScreen(
     var sourceLabel by remember(savedLyrics) { mutableStateOf(if (savedLyrics != null) "Saved offline" else "") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
 
-    // Auto-load sidecar .lrc (from persisted SAF folder) or embedded TagLib lyrics when none saved.
-    LaunchedEffect(contentUri, filePath, title, lyricsFolderTreeUri, savedLyrics?.fingerprint) {
+    // Always inspect BOTH sidecar .lrc and embedded TagLib tags so Synced/Normal can switch smartly.
+    LaunchedEffect(contentUri, filePath, title, lyricsFolderTreeUri, savedLyrics?.fingerprint, preferLrcOverEmbedded) {
+        val bundle = LyricsLoader.loadBundleForTrack(
+            context = context,
+            contentUriString = contentUri,
+            filePath = filePath,
+            title = title,
+            safTreeUriString = lyricsFolderTreeUri,
+            preferLrcOverEmbedded = preferLrcOverEmbedded
+        )
+        loadedBundle = bundle
         if (savedLyrics == null || savedLyrics.lrcContent.isBlank()) {
-            val loaded = LyricsLoader.loadForTrack(
-                context = context,
-                contentUriString = contentUri,
-                filePath = filePath,
-                title = title,
-                safTreeUriString = lyricsFolderTreeUri
-            )
-            if (loaded != null && loaded.content.isNotBlank()) {
-                lrcDraft = loaded.content
-                sourceLabel = loaded.sourceLabel
-                isRtl = LrcParser.isMostlyRtl(loaded.content)
-                statusMsg = "Loaded from ${loaded.sourceLabel}"
+            val chosen = if (preferSyncedView) {
+                bundle.synced ?: bundle.preferred ?: bundle.plain
+            } else {
+                bundle.plain ?: bundle.preferred ?: bundle.synced
             }
+            if (chosen != null && chosen.content.isNotBlank()) {
+                lrcDraft = chosen.content
+                sourceLabel = chosen.sourceLabel
+                isRtl = LrcParser.isMostlyRtl(chosen.content)
+                preferSyncedView = LyricsLoader.hasSyncedTimestamps(chosen.content)
+                statusMsg = "Loaded from ${chosen.sourceLabel}"
+            }
+        } else {
+            preferSyncedView = LyricsLoader.hasSyncedTimestamps(savedLyrics.lrcContent)
+        }
+    }
+
+    val effectiveSynced = remember(savedLyrics, loadedBundle) {
+        val savedSynced = savedLyrics?.lrcContent?.takeIf { LyricsLoader.hasSyncedTimestamps(it) }
+        when {
+            savedSynced != null -> com.example.core.companion.LoadedLyricsResult(savedSynced, "Saved offline")
+            else -> loadedBundle?.synced
+        }
+    }
+    val effectivePlain = remember(savedLyrics, loadedBundle) {
+        val savedPlain = savedLyrics?.lrcContent?.takeIf { it.isNotBlank() && !LyricsLoader.hasSyncedTimestamps(it) }
+        when {
+            savedPlain != null -> com.example.core.companion.LoadedLyricsResult(savedPlain, "Saved offline")
+            loadedBundle?.plain != null -> loadedBundle?.plain
+            savedLyrics?.lrcContent?.isNotBlank() == true -> {
+                val stripped = savedLyrics.lrcContent.lineSequence()
+                    .map { it.replace(Regex("\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?]"), "").trim() }
+                    .filter { it.isNotEmpty() && !it.matches(Regex("^\\[[a-zA-Z]+:.*]$")) }
+                    .joinToString("\n")
+                if (stripped.isNotBlank()) com.example.core.companion.LoadedLyricsResult(stripped, "Saved offline (Plain view)") else null
+            }
+            else -> null
         }
     }
 
@@ -224,7 +260,40 @@ fun LyricsScreen(
     ) { innerPadding ->
         Column(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(mode == 0, { mode = 0 }, label = { Text(if (parsed.isSynced) "Synced" else "Lyrics") })
+                FilterChip(
+                    selected = mode == 0 && preferSyncedView,
+                    onClick = {
+                        mode = 0
+                        preferSyncedView = true
+                        effectiveSynced?.let {
+                            lrcDraft = it.content
+                            sourceLabel = it.sourceLabel
+                            isRtl = LrcParser.isMostlyRtl(it.content)
+                            statusMsg = "Synced · ${it.sourceLabel}"
+                        } ?: run {
+                            statusMsg = "No synced timestamps found in .lrc or tags"
+                        }
+                    },
+                    label = { Text("Synced") },
+                    modifier = Modifier.testTag("lyrics_tab_synced")
+                )
+                FilterChip(
+                    selected = mode == 0 && !preferSyncedView,
+                    onClick = {
+                        mode = 0
+                        preferSyncedView = false
+                        effectivePlain?.let {
+                            lrcDraft = it.content
+                            sourceLabel = it.sourceLabel
+                            isRtl = LrcParser.isMostlyRtl(it.content)
+                            statusMsg = "Normal · ${it.sourceLabel}"
+                        } ?: run {
+                            statusMsg = "No plain lyrics found"
+                        }
+                    },
+                    label = { Text("Normal") },
+                    modifier = Modifier.testTag("lyrics_tab_normal")
+                )
                 FilterChip(mode == 1, { mode = 1 }, label = { Text("Edit") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
                 FilterChip(mode == 2, {
                     mode = 2

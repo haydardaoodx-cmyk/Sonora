@@ -415,8 +415,8 @@ fun SonoraArtwork(
         .background(
             Brush.linearGradient(
                 colors = listOf(
-                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                    MaterialTheme.colorScheme.surfaceContainer,
+                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
                 )
             )
         )
@@ -479,7 +479,7 @@ private fun ArtworkPlaceholder(contentDescription: String?, iconSize: Dp) {
         Icon(
             imageVector = Icons.Rounded.Album,
             contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f),
             modifier = Modifier.size(iconSize)
         )
     }

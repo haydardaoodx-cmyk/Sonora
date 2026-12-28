@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,6 +71,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.audio.playback.SonoraSessionCommands
+import com.example.core.companion.LyricsLoader
 import com.example.core.crash.SonoraCrashHandler
 import com.example.core.designsystem.LocalSonoraBackdrop
 import com.example.core.designsystem.LocalSonoraHazeState
@@ -79,14 +83,19 @@ import com.example.core.library.data.db.TrackPlayStatsSummary
 import com.example.core.library.data.prefs.NavTab
 import com.example.core.library.sorting.SortListKeys
 import com.example.core.ui.EditTabsSheet
+import com.example.core.ui.MultiValuePickRequest
+import com.example.core.ui.MultiValuePickerDialog
 import com.example.core.ui.SonoraFloatingBottomBar
 import com.example.core.ui.icon
+import com.example.core.ui.openMultiValueOrDirect
 import com.example.feature.companion.LyricsScreen
 import com.example.feature.home.HomeScreen
 import com.example.feature.library.EntityDetailScreen
 import com.example.feature.library.EntityKind
 import com.example.feature.library.EntityPageTarget
 import com.example.feature.library.LibraryScreen
+import com.example.feature.library.PlaylistDetailScreen
+import com.example.feature.library.PlaylistDetailTarget
 import com.example.feature.more.AboutScreen
 import com.example.feature.more.AudioEngineScreen
 import com.example.feature.more.ScannerScreen
@@ -106,8 +115,10 @@ import com.skydoves.cloudy.sky
 import dagger.hilt.android.AndroidEntryPoint
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AppSubScreen {
     NONE,
@@ -298,10 +309,103 @@ fun SonoraAppShell(
     val visibleTabs = remember(settings.tabOrder, settings.visibleTabs) {
         settings.visibleOrderedTabs()
     }
-    var activeTab by rememberSaveable { mutableStateOf(NavTab.HOME) }
+    val resolvedSmartTracks by viewModel.resolvedSmartPlaylistTracks.collectAsStateWithLifecycle()
+    val playlistCoverTracks by viewModel.playlistCoverTracks.collectAsStateWithLifecycle()
+    val homeTab = remember(settings.homeTabId, settings.tabOrder, settings.visibleTabs) {
+        settings.effectiveHomeTab()
+    }
+    var didApplyInitialHomeTab by rememberSaveable { mutableStateOf(false) }
+    var activeTab by rememberSaveable { mutableStateOf(homeTab) }
+    LaunchedEffect(homeTab) {
+        if (!didApplyInitialHomeTab) {
+            activeTab = homeTab
+            didApplyInitialHomeTab = true
+        }
+    }
+
     var isSearchOpen by rememberSaveable { mutableStateOf(false) }
-    var subScreen by rememberSaveable { mutableStateOf(AppSubScreen.NONE) }
-    var entityTarget by remember { mutableStateOf<EntityPageTarget?>(null) }
+    var subScreenStack by remember { mutableStateOf<List<AppSubScreen>>(emptyList()) }
+    val subScreen = subScreenStack.lastOrNull() ?: AppSubScreen.NONE
+    val pushSubScreen: (AppSubScreen) -> Unit = { next ->
+        if (next == AppSubScreen.NONE) {
+            subScreenStack = emptyList()
+        } else if (subScreenStack.lastOrNull() != next) {
+            subScreenStack = subScreenStack + next
+        }
+    }
+    val popSubScreen: () -> Unit = {
+        if (subScreenStack.isNotEmpty()) {
+            subScreenStack = subScreenStack.dropLast(1)
+        }
+    }
+
+    var entityStack by remember { mutableStateOf<List<EntityPageTarget>>(emptyList()) }
+    val entityTarget = entityStack.lastOrNull()
+    val pushEntity: (EntityPageTarget) -> Unit = { target ->
+        if (entityStack.lastOrNull() != target) {
+            entityStack = entityStack + target
+        }
+    }
+    val popEntity: () -> Unit = {
+        if (entityStack.isNotEmpty()) {
+            entityStack = entityStack.dropLast(1)
+        }
+    }
+
+    var playlistStack by remember { mutableStateOf<List<PlaylistDetailTarget>>(emptyList()) }
+    val activePlaylistTarget = playlistStack.lastOrNull()
+    val pushPlaylist: (PlaylistDetailTarget) -> Unit = { target ->
+        if (playlistStack.lastOrNull() != target) {
+            playlistStack = playlistStack + target
+        }
+    }
+    val popPlaylist: () -> Unit = {
+        if (playlistStack.isNotEmpty()) {
+            playlistStack = playlistStack.dropLast(1)
+        }
+    }
+
+    var activeMultiValuePick by remember { mutableStateOf<MultiValuePickRequest?>(null) }
+    val openArtistSmart: (String) -> Unit = { raw ->
+        openMultiValueOrDirect(
+            rawValue = raw,
+            fieldTitle = "artist",
+            config = settings.multiValueConfig,
+            icon = Icons.Rounded.Person,
+            onShowPicker = { activeMultiValuePick = it },
+            onDirect = { picked ->
+                playlistStack = emptyList()
+                pushEntity(EntityPageTarget(EntityKind.ARTIST, picked))
+            }
+        )
+    }
+    val openGenreSmart: (String) -> Unit = { raw ->
+        openMultiValueOrDirect(
+            rawValue = raw,
+            fieldTitle = "genre",
+            config = settings.multiValueConfig,
+            icon = Icons.Rounded.Category,
+            onShowPicker = { activeMultiValuePick = it },
+            onDirect = { picked ->
+                playlistStack = emptyList()
+                pushEntity(EntityPageTarget(EntityKind.GENRE, picked))
+            }
+        )
+    }
+    val openComposerSmart: (String) -> Unit = { raw ->
+        openMultiValueOrDirect(
+            rawValue = raw,
+            fieldTitle = "composer",
+            config = settings.multiValueConfig,
+            icon = Icons.Rounded.MusicNote,
+            onShowPicker = { activeMultiValuePick = it },
+            onDirect = { picked ->
+                playlistStack = emptyList()
+                pushEntity(EntityPageTarget(EntityKind.COMPOSER, picked))
+            }
+        )
+    }
+
     var showEditTabsSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var tagEditorSeedTracks by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
@@ -317,6 +421,37 @@ fun SonoraAppShell(
         if (currentFingerprint.isBlank()) flowOf(null)
         else viewModel.hub.observeLyrics(currentFingerprint)
     }.collectAsStateWithLifecycle(initialValue = null)
+    var hasExternalOrEmbeddedLyrics by remember(currentTrackId, currentItem?.contentUri, currentItem?.filePath) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(
+        currentTrackId,
+        currentItem?.contentUri,
+        currentItem?.filePath,
+        settings.lyricsFolderTreeUri,
+        settings.preferLrcOverEmbedded
+    ) {
+        val uri = currentItem?.contentUri.orEmpty()
+        val path = currentItem?.filePath.orEmpty()
+        if (uri.isBlank() && path.isBlank()) {
+            hasExternalOrEmbeddedLyrics = false
+            return@LaunchedEffect
+        }
+        hasExternalOrEmbeddedLyrics = withContext(Dispatchers.IO) {
+            runCatching {
+                val bundle = LyricsLoader.loadBundleForTrack(
+                    context = context,
+                    contentUriString = uri,
+                    filePath = path,
+                    title = currentItem?.title.orEmpty(),
+                    safTreeUriString = settings.lyricsFolderTreeUri,
+                    preferLrcOverEmbedded = settings.preferLrcOverEmbedded
+                )
+                bundle.synced != null || bundle.plain != null || bundle.preferred != null
+            }.getOrDefault(false)
+        }
+    }
+    val currentHasLyrics = currentLyrics?.lrcContent?.isNotBlank() == true || hasExternalOrEmbeddedLyrics
     val trackStats by remember(currentFingerprint) {
         viewModel.observeTrackStats(currentFingerprint)
     }.collectAsStateWithLifecycle(initialValue = TrackPlayStatsSummary())
@@ -407,7 +542,9 @@ fun SonoraAppShell(
         if (shortcutCounter > 0 && pendingShortcut != null) {
             when (pendingShortcut) {
                 "search" -> {
-                    subScreen = AppSubScreen.NONE
+                    subScreenStack = emptyList()
+                    playlistStack = emptyList()
+                    entityStack = emptyList()
                     isSearchOpen = true
                 }
                 "resume" -> {
@@ -423,15 +560,46 @@ fun SonoraAppShell(
 
     LaunchedEffect(visibleTabs) {
         if (!isSearchOpen && activeTab !in visibleTabs) {
-            activeTab = visibleTabs.first()
+            activeTab = homeTab
         }
     }
 
-    BackHandler(enabled = subScreen == AppSubScreen.NONE && (isSearchOpen || activeTab != NavTab.HOME)) {
-        if (isSearchOpen) isSearchOpen = false else activeTab = NavTab.HOME
+    // Proper hierarchical back stack: subScreen -> playlist -> entity -> search -> non-home tab -> exit app on Home.
+    BackHandler(enabled = subScreen != AppSubScreen.NONE) {
+        if (subScreen == AppSubScreen.TAG_EDITOR) tagEditorSeedTracks = emptyList()
+        popSubScreen()
+    }
+    BackHandler(
+        enabled = subScreen == AppSubScreen.NONE && (
+            playlistStack.isNotEmpty() || entityStack.isNotEmpty() || isSearchOpen || activeTab != homeTab
+            )
+    ) {
+        when {
+            playlistStack.isNotEmpty() -> popPlaylist()
+            entityStack.isNotEmpty() -> popEntity()
+            isSearchOpen -> isSearchOpen = false
+            else -> activeTab = homeTab
+        }
     }
 
-    when (subScreen) {
+    AnimatedContent(
+        targetState = subScreen,
+        transitionSpec = {
+            val bouncy = spring<Float>(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+            if (targetState != AppSubScreen.NONE) {
+                (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.96f, animationSpec = bouncy)) togetherWith
+                    (fadeOut(spring(stiffness = Spring.StiffnessMedium)) + scaleOut(targetScale = 1.02f))
+            } else {
+                (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 1.02f, animationSpec = bouncy)) togetherWith
+                    (fadeOut(spring(stiffness = Spring.StiffnessMedium)) + scaleOut(targetScale = 0.96f))
+            }
+        },
+        label = "sub_screen_transition"
+    ) { activeSub ->
+    when (activeSub) {
         AppSubScreen.SETTINGS -> SettingsScreen(
             settings = settings,
             onSetThemeMode = viewModel::setThemeMode,
@@ -442,11 +610,11 @@ fun SonoraAppShell(
             onSetResumeOnRestart = viewModel::setResumeOnRestart,
             onSetHeadphoneBehavior = viewModel::setHeadphoneBehavior,
             onRescanLibrary = { viewModel.triggerScan() },
-            onOpenFolders = { subScreen = AppSubScreen.SCANNER },
-            onOpenAudioEngine = { subScreen = AppSubScreen.AUDIO_ENGINE },
+            onOpenFolders = { pushSubScreen(AppSubScreen.SCANNER) },
+            onOpenAudioEngine = { pushSubScreen(AppSubScreen.AUDIO_ENGINE) },
             onOpenEditTabs = { showEditTabsSheet = true },
-            onOpenAbout = { subScreen = AppSubScreen.ABOUT },
-            onBack = { subScreen = AppSubScreen.NONE },
+            onOpenAbout = { pushSubScreen(AppSubScreen.ABOUT) },
+            onBack = { popSubScreen() },
             onUpdateThemeConfig = viewModel::updateThemeConfig,
             onUpdateMultiValueConfig = viewModel::updateMultiValueConfig,
             backupStatusMessage = backupStatusMessage,
@@ -454,7 +622,8 @@ fun SonoraAppShell(
             onSetAutoBackupEnabled = viewModel::setAutoBackupEnabled,
             onRunBackupNow = viewModel::runManualBackupNow,
             onRestoreBackupUri = viewModel::restoreBackupFromUri,
-            onUpdateAudioPreferences = viewModel::updateAudioPreferences
+            onUpdateAudioPreferences = viewModel::updateAudioPreferences,
+            onSetPreferLrcOverEmbedded = viewModel::setPreferLrcOverEmbedded
         )
 
         AppSubScreen.SCANNER -> ScannerScreen(
@@ -463,7 +632,7 @@ fun SonoraAppShell(
             isDiscoveringFolders = isDiscoveringFolders,
             scanStatus = scanStatus,
             onRefreshFolders = viewModel::refreshDiscoveredFolders,
-            onBack = { subScreen = AppSubScreen.SETTINGS },
+            onBack = { popSubScreen() },
             onRunScan = { viewModel.triggerScan() },
             onSetFolderMode = viewModel::setFolderMode,
             onToggleFolder = viewModel::toggleSelectedFolder,
@@ -492,7 +661,7 @@ fun SonoraAppShell(
             onSetUsbBitPerfect = viewModel::setUsbBitPerfect,
             onSetPlaybackParams = viewModel::setPlaybackParams,
             onResetAudio = viewModel::resetAudioPreferences,
-            onBack = { subScreen = AppSubScreen.SETTINGS },
+            onBack = { popSubScreen() },
             usbBitPerfectStatus = playback.usbBitPerfectStatus,
             onUpdateAudioPreferences = viewModel::updateAudioPreferences
         )
@@ -505,7 +674,7 @@ fun SonoraAppShell(
             onUndoBatch = viewModel.hub::undoTagEditBatch,
             onBack = {
                 tagEditorSeedTracks = emptyList()
-                subScreen = AppSubScreen.NONE
+                popSubScreen()
             }
         )
 
@@ -519,11 +688,11 @@ fun SonoraAppShell(
                     isSmart = true,
                     smartRuleJson = spec.toJson()
                 )
-                subScreen = AppSubScreen.NONE
+                popSubScreen()
                 activeTab = NavTab.PLAYLISTS
             },
             onPlayPreview = { preview -> if (preview.isNotEmpty()) viewModel.playFromList(preview, 0) },
-            onBack = { subScreen = AppSubScreen.NONE }
+            onBack = { popSubScreen() }
         )
 
         AppSubScreen.LYRICS -> LyricsScreen(
@@ -537,14 +706,15 @@ fun SonoraAppShell(
                 }
             },
             onSeekTo = viewModel::seekTo,
-            onBack = { subScreen = AppSubScreen.NONE },
+            onBack = { popSubScreen() },
             contentUri = currentItem?.contentUri.orEmpty(),
             filePath = currentItem?.filePath.orEmpty(),
             lyricsFolderTreeUri = settings.lyricsFolderTreeUri,
-            onLyricsFolderSelected = viewModel::setLyricsFolderTreeUri
+            onLyricsFolderSelected = viewModel::setLyricsFolderTreeUri,
+            preferLrcOverEmbedded = settings.preferLrcOverEmbedded
         )
 
-        AppSubScreen.ABOUT -> AboutScreen(onBack = { subScreen = AppSubScreen.SETTINGS })
+        AppSubScreen.ABOUT -> AboutScreen(onBack = { popSubScreen() })
 
         AppSubScreen.NONE -> {
             CompositionLocalProvider(
@@ -566,162 +736,198 @@ fun SonoraAppShell(
                             .layerBackdrop(layerBackdrop)
                             .sky(sky)
                             .hazeSource(hazeState)
+                        val routeKey: Any = when {
+                            activePlaylistTarget != null -> activePlaylistTarget
+                            entityTarget != null -> entityTarget
+                            isSearchOpen -> "search"
+                            else -> activeTab
+                        }
                         AnimatedContent(
-                            targetState = entityTarget,
+                            targetState = routeKey,
+                            modifier = backdropMod,
                             transitionSpec = {
-                                if (targetState != null) {
-                                    (slideInVertically(
-                                        initialOffsetY = { it / 14 },
+                                val bouncyFloat = spring<Float>(
+                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                                (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                                    scaleIn(initialScale = 0.965f, animationSpec = bouncyFloat) +
+                                    slideInVertically(
+                                        initialOffsetY = { it / 28 },
                                         animationSpec = spring(
                                             dampingRatio = Spring.DampingRatioLowBouncy,
                                             stiffness = Spring.StiffnessMediumLow
                                         )
-                                    ) + scaleIn(
-                                        initialScale = 0.96f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioLowBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    ) + fadeIn()) togetherWith (scaleOut(targetScale = 0.98f) + fadeOut())
-                                } else {
-                                    (scaleIn(initialScale = 0.98f) + fadeIn()) togetherWith (
-                                        slideOutVertically(targetOffsetY = { it / 16 }) + fadeOut()
+                                    )) togetherWith (
+                                    fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
+                                        scaleOut(targetScale = 0.985f)
+                                    )
+                            },
+                            label = "root_route_transition"
+                        ) { key ->
+                            when (key) {
+                                is PlaylistDetailTarget -> {
+                                    PlaylistDetailScreen(
+                                        target = key,
+                                        allTracks = allTracks,
+                                        playlists = playlists,
+                                        resolvedSmartTracks = resolvedSmartTracks,
+                                        playlistCoverTracks = playlistCoverTracks,
+                                        favoriteFps = favoriteFps,
+                                        settings = settings,
+                                        viewModel = viewModel,
+                                        currentTrackId = currentTrackId,
+                                        bottomPadding = listBottomPad,
+                                        onPlayFromList = viewModel::playFromList,
+                                        onPlayNext = handlePlayNext,
+                                        onAddToQueue = handleAddToQueue,
+                                        onSetSort = viewModel::setSortForList,
+                                        onDeletePlaylist = viewModel::deletePlaylist,
+                                        onOpenTagEditor = { seed ->
+                                            tagEditorSeedTracks = seed
+                                            pushSubScreen(AppSubScreen.TAG_EDITOR)
+                                        },
+                                        onBack = { popPlaylist() },
+                                        modifier = mod
                                     )
                                 }
-                            },
-                            label = "entity_page_transition"
-                        ) { activeEntity ->
-                            if (activeEntity != null) {
-                                // Keep EntityDetailScreen outside backdropMod so it never self-samples.
-                                EntityDetailScreen(
-                                    target = activeEntity,
-                                    allTracks = allTracks,
-                                    multiValueConfig = settings.multiValueConfig,
-                                    onPlayTracks = viewModel::playFromList,
-                                    onOpenAlbum = { album -> entityTarget = EntityPageTarget(EntityKind.ALBUM, album) },
-                                    onOpenArtist = { artist -> entityTarget = EntityPageTarget(EntityKind.ARTIST, artist) },
-                                    onBack = { entityTarget = null },
-                                    modifier = mod,
-                                    artistIndex = artistIndex,
-                                    playlists = playlists,
-                                    favoriteFps = favoriteFps,
-                                    currentTrackId = currentTrackId,
-                                    bottomPadding = listBottomPad,
-                                    onOpenGenre = { genre -> entityTarget = EntityPageTarget(EntityKind.GENRE, genre) },
-                                    onPlayNext = handlePlayNext,
-                                    onAddToQueue = handleAddToQueue,
-                                    onPlayNextBatch = handlePlayNextBatch,
-                                    onAddToQueueBatch = handleAddToQueueBatch,
-                                    onToggleFavorite = { t ->
-                                        viewModel.hub.setFavorite(t.fingerprint, t.fingerprint !in favoriteFps)
-                                    },
-                                    onToggleFavoriteBatch = { list, fav ->
-                                        viewModel.hub.setFavoriteBatch(list.map { it.fingerprint }, fav)
-                                        scope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar(
-                                                if (fav) "Liked ${list.size} songs" else "Removed ${list.size} from Liked",
-                                                duration = SnackbarDuration.Short
-                                            )
-                                        }
-                                    },
-                                    onAddTracksToPlaylist = { pid, list ->
-                                        viewModel.hub.addTracksToPlaylist(pid, list) { added, skipped ->
-                                            scope.launch {
-                                                snackbarHostState.currentSnackbarData?.dismiss()
-                                                val msg = if (skipped > 0) "Added $added ($skipped already in playlist)"
-                                                else "Added $added to playlist"
-                                                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
-                                            }
-                                        }
-                                    },
-                                    onCreatePlaylistAndAdd = { name, list ->
-                                        viewModel.hub.createPlaylistAndAddTracks(name, list) { added ->
+                                is EntityPageTarget -> {
+                                    EntityDetailScreen(
+                                        target = key,
+                                        allTracks = allTracks,
+                                        multiValueConfig = settings.multiValueConfig,
+                                        onPlayTracks = viewModel::playFromList,
+                                        onOpenAlbum = { album -> pushEntity(EntityPageTarget(EntityKind.ALBUM, album)) },
+                                        onOpenArtist = openArtistSmart,
+                                        onBack = { popEntity() },
+                                        modifier = mod,
+                                        artistIndex = artistIndex,
+                                        playlists = playlists,
+                                        favoriteFps = favoriteFps,
+                                        currentTrackId = currentTrackId,
+                                        bottomPadding = listBottomPad,
+                                        onOpenGenre = openGenreSmart,
+                                        onPlayNext = handlePlayNext,
+                                        onAddToQueue = handleAddToQueue,
+                                        onPlayNextBatch = handlePlayNextBatch,
+                                        onAddToQueueBatch = handleAddToQueueBatch,
+                                        onToggleFavorite = { t ->
+                                            viewModel.hub.setFavorite(t.fingerprint, t.fingerprint !in favoriteFps)
+                                        },
+                                        onToggleFavoriteBatch = { list, fav ->
+                                            viewModel.hub.setFavoriteBatch(list.map { it.fingerprint }, fav)
                                             scope.launch {
                                                 snackbarHostState.currentSnackbarData?.dismiss()
                                                 snackbarHostState.showSnackbar(
-                                                    "Created \"$name\" with $added songs",
+                                                    if (fav) "Liked ${list.size} songs" else "Removed ${list.size} from Liked",
                                                     duration = SnackbarDuration.Short
                                                 )
                                             }
+                                        },
+                                        onAddTracksToPlaylist = { pid, list ->
+                                            viewModel.hub.addTracksToPlaylist(pid, list) { added, skipped ->
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    val msg = if (skipped > 0) "Added $added ($skipped already in playlist)"
+                                                    else "Added $added to playlist"
+                                                    snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                                                }
+                                            }
+                                        },
+                                        onCreatePlaylistAndAdd = { name, list ->
+                                            viewModel.hub.createPlaylistAndAddTracks(name, list) { added ->
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(
+                                                        "Created \"$name\" with $added songs",
+                                                        duration = SnackbarDuration.Short
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onOpenTagEditor = { seed ->
+                                            tagEditorSeedTracks = seed
+                                            pushSubScreen(AppSubScreen.TAG_EDITOR)
                                         }
-                                    },
-                                    onOpenTagEditor = { seed ->
-                                        tagEditorSeedTracks = seed
-                                        subScreen = AppSubScreen.TAG_EDITOR
-                                    }
-                                )
-                            } else if (isSearchOpen) {
-                                SearchScreen(
-                                    searchState = searchState,
-                                    recentSearches = recentSearches,
-                                    sortOption = settings.sortOptionFor(SortListKeys.SEARCH),
-                                    particlesEnabled = settings.particlesEnabled,
-                                    currentTrackId = currentTrackId,
-                                    bottomPadding = listBottomPad,
-                                    onPlayFromList = viewModel::playFromList,
-                                    onPlayNext = handlePlayNext,
-                                    onAddToQueue = handleAddToQueue,
-                                    onQueryChange = viewModel::onSearchQueryChanged,
-                                    onSetSort = { opt -> viewModel.setSortForList(SortListKeys.SEARCH, opt) },
-                                    onSaveSearch = { q -> viewModel.hub.recordSearch(q) },
-                                    onDeleteSearch = viewModel.hub::deleteSearch,
-                                    modifier = backdropMod
-                                )
-                            } else if (activeTab == NavTab.HOME) {
-                                HomeScreen(
-                                    settings = settings,
-                                    counts = counts,
-                                    scanStatus = scanStatus,
-                                    recentlyAdded = recentlyAdded,
-                                    allTracks = allTracks,
-                                    currentTrackId = currentTrackId,
-                                    bottomPadding = listBottomPad,
-                                    onPlayFromList = viewModel::playFromList,
-                                    onPlayNext = handlePlayNext,
-                                    onAddToQueue = handleAddToQueue,
-                                    onTriggerScan = { viewModel.triggerScan() },
-                                    onOpenSettings = { subScreen = AppSubScreen.SETTINGS },
-                                    onOpenFolders = { subScreen = AppSubScreen.SCANNER },
-                                    onNavigateTab = { tab ->
-                                        entityTarget = null
-                                        isSearchOpen = false
-                                        activeTab = tab
-                                    },
-                                    modifier = backdropMod
-                                )
-                            } else {
-                                LibraryScreen(
-                                    activeTab = activeTab,
-                                    settings = settings,
-                                    viewModel = viewModel,
-                                    tracks = allTracks,
-                                    likedTracks = likedTracks,
-                                    albums = albums,
-                                    artists = artists,
-                                    genres = genres,
-                                    folders = folders,
-                                    playlists = playlists,
-                                    currentTrackId = currentTrackId,
-                                    bottomPadding = listBottomPad,
-                                    onPlayFromList = viewModel::playFromList,
-                                    onPlayNext = handlePlayNext,
-                                    onAddToQueue = handleAddToQueue,
-                                    onSetSort = viewModel::setSortForList,
-                                    onCreatePlaylist = viewModel::createPlaylist,
-                                    onDeletePlaylist = viewModel::deletePlaylist,
-                                    onOpenSmartBuilder = { subScreen = AppSubScreen.SMART_BUILDER },
-                                    onOpenTagEditor = { seed ->
-                                        tagEditorSeedTracks = seed
-                                        subScreen = AppSubScreen.TAG_EDITOR
-                                    },
-                                    onOpenFolders = { subScreen = AppSubScreen.SCANNER },
-                                    modifier = backdropMod,
-                                    artistIndex = artistIndex,
-                                    onOpenArtistPage = { name -> entityTarget = EntityPageTarget(EntityKind.ARTIST, name) },
-                                    onOpenAlbumPage = { name -> entityTarget = EntityPageTarget(EntityKind.ALBUM, name) },
-                                    onOpenGenrePage = { name -> entityTarget = EntityPageTarget(EntityKind.GENRE, name) }
-                                )
+                                    )
+                                }
+                                "search" -> {
+                                    SearchScreen(
+                                        searchState = searchState,
+                                        recentSearches = recentSearches,
+                                        sortOption = settings.sortOptionFor(SortListKeys.SEARCH),
+                                        particlesEnabled = settings.particlesEnabled,
+                                        currentTrackId = currentTrackId,
+                                        bottomPadding = listBottomPad,
+                                        onPlayFromList = viewModel::playFromList,
+                                        onPlayNext = handlePlayNext,
+                                        onAddToQueue = handleAddToQueue,
+                                        onQueryChange = viewModel::onSearchQueryChanged,
+                                        onSetSort = { opt -> viewModel.setSortForList(SortListKeys.SEARCH, opt) },
+                                        onSaveSearch = { q -> viewModel.hub.recordSearch(q) },
+                                        onDeleteSearch = viewModel.hub::deleteSearch,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                NavTab.HOME -> {
+                                    HomeScreen(
+                                        settings = settings,
+                                        counts = counts,
+                                        scanStatus = scanStatus,
+                                        recentlyAdded = recentlyAdded,
+                                        allTracks = allTracks,
+                                        currentTrackId = currentTrackId,
+                                        bottomPadding = listBottomPad,
+                                        onPlayFromList = viewModel::playFromList,
+                                        onPlayNext = handlePlayNext,
+                                        onAddToQueue = handleAddToQueue,
+                                        onTriggerScan = { viewModel.triggerScan() },
+                                        onOpenSettings = { pushSubScreen(AppSubScreen.SETTINGS) },
+                                        onOpenFolders = { pushSubScreen(AppSubScreen.SCANNER) },
+                                        onNavigateTab = { tab ->
+                                            playlistStack = emptyList()
+                                            entityStack = emptyList()
+                                            isSearchOpen = false
+                                            activeTab = tab
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                else -> {
+                                    val tabToRender = key as? NavTab ?: activeTab
+                                    LibraryScreen(
+                                        activeTab = tabToRender,
+                                        settings = settings,
+                                        viewModel = viewModel,
+                                        tracks = allTracks,
+                                        likedTracks = likedTracks,
+                                        albums = albums,
+                                        artists = artists,
+                                        genres = genres,
+                                        folders = folders,
+                                        playlists = playlists,
+                                        currentTrackId = currentTrackId,
+                                        bottomPadding = listBottomPad,
+                                        onPlayFromList = viewModel::playFromList,
+                                        onPlayNext = handlePlayNext,
+                                        onAddToQueue = handleAddToQueue,
+                                        onSetSort = viewModel::setSortForList,
+                                        onCreatePlaylist = viewModel::createPlaylist,
+                                        onDeletePlaylist = viewModel::deletePlaylist,
+                                        onOpenSmartBuilder = { pushSubScreen(AppSubScreen.SMART_BUILDER) },
+                                        onOpenTagEditor = { seed ->
+                                            tagEditorSeedTracks = seed
+                                            pushSubScreen(AppSubScreen.TAG_EDITOR)
+                                        },
+                                        onOpenFolders = { pushSubScreen(AppSubScreen.SCANNER) },
+                                        modifier = Modifier.fillMaxSize(),
+                                        artistIndex = artistIndex,
+                                        onOpenArtistPage = openArtistSmart,
+                                        onOpenAlbumPage = { name -> pushEntity(EntityPageTarget(EntityKind.ALBUM, name)) },
+                                        onOpenGenrePage = openGenreSmart,
+                                        onOpenPlaylistScreen = { target -> pushPlaylist(target) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -734,10 +940,12 @@ fun SonoraAppShell(
                         if (useRail) {
                             NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                                 visibleTabs.forEach { tab ->
-                                    val selected = !isSearchOpen && activeTab == tab
+                                    val selected = !isSearchOpen && activeTab == tab && entityTarget == null && activePlaylistTarget == null
                                     NavigationRailItem(
                                         selected = selected,
                                         onClick = {
+                                            playlistStack = emptyList()
+                                            entityStack = emptyList()
                                             isSearchOpen = false
                                             activeTab = tab
                                         },
@@ -747,7 +955,11 @@ fun SonoraAppShell(
                                 }
                                 NavigationRailItem(
                                     selected = isSearchOpen,
-                                    onClick = { isSearchOpen = true },
+                                    onClick = {
+                                        playlistStack = emptyList()
+                                        entityStack = emptyList()
+                                        isSearchOpen = true
+                                    },
                                     icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
                                     label = { Text("Search") }
                                 )
@@ -763,12 +975,14 @@ fun SonoraAppShell(
                                     selectedTab = activeTab,
                                     isSearchSelected = isSearchOpen,
                                     onSelectTab = { tab ->
-                                        entityTarget = null
+                                        playlistStack = emptyList()
+                                        entityStack = emptyList()
                                         isSearchOpen = false
                                         activeTab = tab
                                     },
                                     onOpenSearch = {
-                                        entityTarget = null
+                                        playlistStack = emptyList()
+                                        entityStack = emptyList()
                                         isSearchOpen = true
                                     },
                                     onLongPressEditTabs = { showEditTabsSheet = true },
@@ -803,7 +1017,7 @@ fun SonoraAppShell(
                                 onCycleRepeat = viewModel::cycleRepeat,
                                 onToggleFavorite = viewModel::toggleCurrentFavorite,
                                 onAccentColor = viewModel::setAlbumArtAccent,
-                                onOpenLyrics = { subScreen = AppSubScreen.LYRICS },
+                                onOpenLyrics = { pushSubScreen(AppSubScreen.LYRICS) },
                                 onLocateFile = { item ->
                                     val path = item.filePath.ifBlank { item.title }
                                     scope.launch {
@@ -814,7 +1028,7 @@ fun SonoraAppShell(
                                     }
                                 },
                                 onOpenSleepTimer = { showSleepTimerSheet = true },
-                                onOpenAudioEngine = { subScreen = AppSubScreen.AUDIO_ENGINE },
+                                onOpenAudioEngine = { pushSubScreen(AppSubScreen.AUDIO_ENGINE) },
                                 modifier = Modifier.fillMaxSize(),
                                 onSetRepeatMode = viewModel::setRepeatMode,
                                 onSetRepeatNCount = viewModel::setRepeatNCount,
@@ -854,13 +1068,14 @@ fun SonoraAppShell(
                                         snackbarHostState.showSnackbar("Backup JSON copied to clipboard")
                                     }
                                 },
-                                onOpenArtist = { artist -> entityTarget = EntityPageTarget(EntityKind.ARTIST, artist) },
-                                onOpenAlbum = { album -> entityTarget = EntityPageTarget(EntityKind.ALBUM, album) },
-                                onOpenYear = { year -> entityTarget = EntityPageTarget(EntityKind.YEAR, year.toString()) },
-                                onOpenGenre = { genre -> entityTarget = EntityPageTarget(EntityKind.GENRE, genre) },
-                                onOpenComposer = { composer -> entityTarget = EntityPageTarget(EntityKind.COMPOSER, composer) },
-                                onOpenMood = { mood -> entityTarget = EntityPageTarget(EntityKind.MOOD, mood) },
-                                onSelectNowPlayingDesign = { d -> viewModel.updateThemeConfig { it.copy(nowPlayingDesign = d) } }
+                                onOpenArtist = openArtistSmart,
+                                onOpenAlbum = { album -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.ALBUM, album)) },
+                                onOpenYear = { year -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.YEAR, year.toString())) },
+                                onOpenGenre = openGenreSmart,
+                                onOpenComposer = openComposerSmart,
+                                onOpenMood = { mood -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.MOOD, mood)) },
+                                onSelectNowPlayingDesign = { d -> viewModel.updateThemeConfig { it.copy(nowPlayingDesign = d) } },
+                                hasLyrics = currentHasLyrics
                             )
                         }
                     }
@@ -868,13 +1083,23 @@ fun SonoraAppShell(
             }
         }
     }
+    }
 
     if (showEditTabsSheet) {
         EditTabsSheet(
             tabOrder = settings.tabOrder,
             visibleIds = settings.visibleTabs,
+            homeTabId = homeTab.id,
+            onSetHomeTab = viewModel::setHomeTabId,
             onSave = viewModel::saveNavTabs,
             onDismiss = { showEditTabsSheet = false }
+        )
+    }
+
+    activeMultiValuePick?.let { request ->
+        MultiValuePickerDialog(
+            request = request,
+            onDismiss = { activeMultiValuePick = null }
         )
     }
 

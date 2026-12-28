@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.Timer
@@ -65,6 +66,7 @@ private fun SortField.icon(): ImageVector = when (this) {
     SortField.DURATION -> Icons.Rounded.Timer
     SortField.DATE_ADDED -> Icons.Rounded.Schedule
     SortField.DATE_MODIFIED -> Icons.Rounded.Update
+    SortField.TRACK_COUNT -> Icons.Rounded.QueueMusic
     SortField.CUSTOM -> Icons.Rounded.DragIndicator
 }
 

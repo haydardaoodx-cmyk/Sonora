@@ -496,6 +496,35 @@ fun ColorsAndMotionStudioSheet(
             Text("Speed: ${String.format("%.2f", config.backgroundSpeed)}×", style = MaterialTheme.typography.labelLarge)
             Slider(config.backgroundSpeed, { v -> onUpdate { it.copy(backgroundSpeed = v) } }, valueRange = 0.2f..2f)
 
+            Text("Expressive Now Playing color", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Saturation: ${(config.expressiveBgSaturation * 100).toInt()}%",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Slider(
+                value = config.expressiveBgSaturation,
+                onValueChange = { v -> onUpdate { it.copy(expressiveBgSaturation = v) } },
+                valueRange = 0.2f..1f
+            )
+            Text(
+                "Brightness: ${(config.expressiveBgBrightness * 100).toInt()}%",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Slider(
+                value = config.expressiveBgBrightness,
+                onValueChange = { v -> onUpdate { it.copy(expressiveBgBrightness = v) } },
+                valueRange = 0.25f..0.95f
+            )
+            Text(
+                "Color strength: ${(config.expressiveBgStrength * 100).toInt()}%",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Slider(
+                value = config.expressiveBgStrength,
+                onValueChange = { v -> onUpdate { it.copy(expressiveBgStrength = v) } },
+                valueRange = 0.2f..1f
+            )
+
             Text("Track transition", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 TrackTransitionId.entries.forEach { tr ->

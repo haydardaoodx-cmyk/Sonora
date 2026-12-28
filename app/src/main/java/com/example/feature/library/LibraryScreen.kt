@@ -146,7 +146,8 @@ fun LibraryScreen(
     artistIndex: ArtistIndex = ArtistIndex.Empty,
     onOpenArtistPage: ((String) -> Unit)? = null,
     onOpenAlbumPage: ((String) -> Unit)? = null,
-    onOpenGenrePage: ((String) -> Unit)? = null
+    onOpenGenrePage: ((String) -> Unit)? = null,
+    onOpenPlaylistScreen: ((PlaylistDetailTarget) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val hazeState = LocalSonoraHazeState.current
@@ -189,8 +190,36 @@ fun LibraryScreen(
     val sortedFolders = remember(folders, currentSort, activeTab) {
         if (activeTab == NavTab.FOLDERS) SonoraSorter.sortFolders(folders, currentSort) else emptyList()
     }
-    val sortedPlaylists = remember(playlists, currentSort, activeTab) {
-        if (activeTab == NavTab.PLAYLISTS) SonoraSorter.sortPlaylists(playlists, currentSort) else emptyList()
+    val resolvedSmartTracks by viewModel.resolvedSmartPlaylistTracks.collectAsStateWithLifecycle()
+    val playlistCoverTracks by viewModel.playlistCoverTracks.collectAsStateWithLifecycle()
+    val resolvedPlaylistCounts = remember(playlists, resolvedSmartTracks) {
+        playlists.associate { pl ->
+            pl.id to if (pl.isSmart) resolvedSmartTracks[pl.id]?.size ?: 0 else pl.trackCount
+        }
+    }
+    val sortedPlaylists = remember(playlists, currentSort, activeTab, settings.playlistOrderIds, resolvedPlaylistCounts) {
+        if (activeTab == NavTab.PLAYLISTS) {
+            SonoraSorter.sortPlaylists(
+                playlists = playlists,
+                option = currentSort,
+                customOrderIds = settings.playlistOrderIds,
+                resolvedCounts = resolvedPlaylistCounts
+            )
+        } else emptyList()
+    }
+    val haptic = LocalHapticFeedback.current
+    val canReorderPlaylists = activeTab == NavTab.PLAYLISTS && currentSort.field == SortField.CUSTOM && sortedPlaylists.size > 1
+    val playlistReorderState = rememberReorderableLazyListState(listState) { from, to ->
+        if (canReorderPlaylists) {
+            // Item 0 is playlists_system_grid header
+            val fromIdx = from.index - 1
+            val toIdx = to.index - 1
+            if (fromIdx in sortedPlaylists.indices && toIdx in sortedPlaylists.indices) {
+                val reordered = sortedPlaylists.toMutableList()
+                reordered.add(toIdx, reordered.removeAt(fromIdx))
+                viewModel.setPlaylistOrderIds(reordered.map { it.id })
+            }
+        }
     }
 
     val elementShapes = SonoraTheme.tokens.themeConfig.shapes
@@ -538,7 +567,13 @@ fun LibraryScreen(
                                                 icon = Icons.Rounded.Favorite,
                                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                onClick = { activeDetail = LibraryDetail.SystemCollection("favorites", "Favorites", favCollection) },
+                                                onClick = {
+                                                    if (onOpenPlaylistScreen != null) {
+                                                        onOpenPlaylistScreen(PlaylistDetailTarget.System("favorites", "Favorites"))
+                                                    } else {
+                                                        activeDetail = LibraryDetail.SystemCollection("favorites", "Favorites", favCollection)
+                                                    }
+                                                },
                                                 modifier = Modifier.weight(1f).testTag("playlist_sys_favorites")
                                             )
                                             SystemPlaylistCard(
@@ -547,7 +582,13 @@ fun LibraryScreen(
                                                 icon = Icons.Rounded.TrendingUp,
                                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                onClick = { activeDetail = LibraryDetail.SystemCollection("most_played", "Most Played", mostPlayedCollection) },
+                                                onClick = {
+                                                    if (onOpenPlaylistScreen != null) {
+                                                        onOpenPlaylistScreen(PlaylistDetailTarget.System("most_played", "Most Played"))
+                                                    } else {
+                                                        activeDetail = LibraryDetail.SystemCollection("most_played", "Most Played", mostPlayedCollection)
+                                                    }
+                                                },
                                                 modifier = Modifier.weight(1f).testTag("playlist_sys_most_played")
                                             )
                                         }
@@ -561,7 +602,13 @@ fun LibraryScreen(
                                                 icon = Icons.Rounded.History,
                                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                onClick = { activeDetail = LibraryDetail.SystemCollection("history", "History", historyCollection) },
+                                                onClick = {
+                                                    if (onOpenPlaylistScreen != null) {
+                                                        onOpenPlaylistScreen(PlaylistDetailTarget.System("history", "History"))
+                                                    } else {
+                                                        activeDetail = LibraryDetail.SystemCollection("history", "History", historyCollection)
+                                                    }
+                                                },
                                                 modifier = Modifier.weight(1f).testTag("playlist_sys_history")
                                             )
                                             SystemPlaylistCard(
@@ -570,7 +617,13 @@ fun LibraryScreen(
                                                 icon = Icons.Rounded.Schedule,
                                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                                onClick = { activeDetail = LibraryDetail.SystemCollection("recently_added", "Recently Added", recentlyAddedCollection) },
+                                                onClick = {
+                                                    if (onOpenPlaylistScreen != null) {
+                                                        onOpenPlaylistScreen(PlaylistDetailTarget.System("recently_added", "Recently Added"))
+                                                    } else {
+                                                        activeDetail = LibraryDetail.SystemCollection("recently_added", "Recently Added", recentlyAddedCollection)
+                                                    }
+                                                },
                                                 modifier = Modifier.weight(1f).testTag("playlist_sys_recently_added")
                                             )
                                         }
@@ -610,24 +663,64 @@ fun LibraryScreen(
                                 } else {
                                     itemsIndexed(
                                         items = sortedPlaylists,
-                                        key = { idx, p -> "playlist_${p.id}_$idx" },
+                                        key = { _, p -> "playlist_${p.id}" },
                                         contentType = { _, _ -> "playlist_row" }
                                     ) { idx, playlist ->
-                                        GroupRowCard(
-                                            title = playlist.name,
-                                            subtitle = "${if (playlist.isSmart) "Smart • " else ""}${playlist.trackCount} tracks",
-                                            index = idx,
-                                            count = sortedPlaylists.size,
-                                            leading = {
-                                                IconBadge(if (playlist.isSmart) Icons.Rounded.AutoAwesome else Icons.Rounded.QueueMusic)
-                                            },
-                                            trailing = {
-                                                IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
-                                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val liveCount = resolvedPlaylistCounts[playlist.id] ?: playlist.trackCount
+                                        val coverTracks = playlistCoverTracks[playlist.id].orEmpty()
+                                        val customCover = settings.playlistCoverUris[playlist.id]
+                                        val itemKey = "playlist_${playlist.id}"
+                                        ReorderableItem(playlistReorderState, key = itemKey) { isDragging ->
+                                            GroupRowCard(
+                                                title = playlist.name,
+                                                subtitle = "${if (playlist.isSmart) "Smart • " else ""}$liveCount ${if (liveCount == 1) "song" else "songs"}",
+                                                index = idx,
+                                                count = sortedPlaylists.size,
+                                                leading = {
+                                                    PlaylistCoverArt(
+                                                        coverTracks = coverTracks,
+                                                        customCoverPath = customCover,
+                                                        contentDescription = playlist.name,
+                                                        shape = if (playlist.isSmart) SonoraExpressiveShapes.Cookie7Shape else listArtShape,
+                                                        isSmart = playlist.isSmart,
+                                                        iconSize = 24.dp,
+                                                        maxDecodePx = 168,
+                                                        modifier = Modifier.size(56.dp)
+                                                    )
+                                                },
+                                                trailing = {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        if (canReorderPlaylists) {
+                                                            IconButton(
+                                                                onClick = {},
+                                                                modifier = Modifier.draggableHandle(
+                                                                    onDragStarted = {
+                                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    }
+                                                                )
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Rounded.DragHandle,
+                                                                    contentDescription = "Reorder ${playlist.name}",
+                                                                    tint = if (isDragging) MaterialTheme.colorScheme.primary
+                                                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                        }
+                                                        IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
+                                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        }
+                                                    }
+                                                },
+                                                onClick = {
+                                                    if (onOpenPlaylistScreen != null) {
+                                                        onOpenPlaylistScreen(PlaylistDetailTarget.User(playlist.id))
+                                                    } else {
+                                                        activeDetail = LibraryDetail.Playlist(playlist)
+                                                    }
                                                 }
-                                            },
-                                            onClick = { activeDetail = LibraryDetail.Playlist(playlist) }
-                                        )
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -906,13 +999,18 @@ private fun LibraryDetailModal(
             null
         )
         is LibraryDetail.Playlist -> {
+            val smartTracksMap by viewModel.resolvedSmartPlaylistTracks.collectAsStateWithLifecycle()
             val refs by viewModel.hub.observePlaylistTrackRefs(detail.summary.id)
                 .collectAsStateWithLifecycle(initialValue = emptyList())
-            val ordered = remember(refs, allTracks) {
-                val byFp = allTracks.associateBy { it.fingerprint }
-                refs.sortedBy { it.position }.mapNotNull { byFp[it.fingerprint] }
+            val ordered = if (detail.summary.isSmart) {
+                smartTracksMap[detail.summary.id].orEmpty()
+            } else {
+                remember(refs, allTracks) {
+                    val byFp = allTracks.associateBy { it.fingerprint }
+                    refs.sortedBy { it.position }.mapNotNull { byFp[it.fingerprint] }
+                }
             }
-            DetailData(detail.summary.name, SortListKeys.playlist(detail.summary.id), ordered, detail.summary.id)
+            DetailData(detail.summary.name, SortListKeys.playlist(detail.summary.id), ordered, if (detail.summary.isSmart) null else detail.summary.id)
         }
         is LibraryDetail.SystemCollection -> DetailData(
             title = detail.title,

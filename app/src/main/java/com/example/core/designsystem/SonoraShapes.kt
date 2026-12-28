@@ -120,17 +120,17 @@ object SonoraExpressiveShapes {
     val diamond: RoundedPolygon by lazy { MaterialShapes.Diamond.normalized() }
     val pentagon: RoundedPolygon by lazy { MaterialShapes.Pentagon.normalized() }
     val hexagon: RoundedPolygon by lazy {
-        RoundedPolygon(numVertices = 6, rounding = CornerRounding(radius = 0.14f)).normalized()
+        RoundedPolygon(numVertices = 6, rounding = CornerRounding(radius = 0.28f)).normalized()
     }
     val octagon: RoundedPolygon by lazy {
-        RoundedPolygon(numVertices = 8, rounding = CornerRounding(radius = 0.14f)).normalized()
+        RoundedPolygon(numVertices = 8, rounding = CornerRounding(radius = 0.28f)).normalized()
     }
     val star5: RoundedPolygon by lazy {
         RoundedPolygon.star(
             numVerticesPerRadius = 5,
-            innerRadius = 0.50f,
-            rounding = CornerRounding(radius = 0.14f),
-            innerRounding = CornerRounding(radius = 0.10f)
+            innerRadius = 0.56f,
+            rounding = CornerRounding(radius = 0.22f),
+            innerRounding = CornerRounding(radius = 0.16f)
         ).normalized()
     }
     val flower: RoundedPolygon by lazy { MaterialShapes.Flower.normalized() }
@@ -243,9 +243,9 @@ object SonoraExpressiveShapes {
         shapeCache.getOrPut(choice) {
             when (choice) {
                 ShapeChoice.CIRCLE -> CircleShape
-                ShapeChoice.RECTANGLE -> RoundedCornerShape(4.dp)
-                ShapeChoice.ROUNDED_SQUARE -> RoundedCornerShape(22)
-                ShapeChoice.SQUIRCLE -> RoundedCornerShape(32)
+                ShapeChoice.RECTANGLE -> RoundedCornerShape(10.dp)
+                ShapeChoice.ROUNDED_SQUARE -> RoundedCornerShape(28)
+                ShapeChoice.SQUIRCLE -> RoundedCornerShape(36)
                 ShapeChoice.PILL -> RoundedCornerShape(percent = 50)
                 ShapeChoice.DROP -> dropShape
                 ShapeChoice.LEAF -> leafShape

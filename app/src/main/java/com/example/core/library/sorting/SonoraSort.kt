@@ -17,6 +17,7 @@ enum class SortField(val id: String, val label: String) {
     DURATION("duration", "Duration"),
     DATE_ADDED("date_added", "Date added"),
     DATE_MODIFIED("date_modified", "Date modified"),
+    TRACK_COUNT("track_count", "Song count"),
     CUSTOM("custom", "Custom order");
 
     companion object {
@@ -85,7 +86,14 @@ object SortListKeys {
             SortField.ARTIST_YEAR,
             SortField.DURATION
         )
-        listKey == ARTISTS || listKey == GENRES || listKey == FOLDERS || listKey == PLAYLISTS -> listOf(
+        listKey == PLAYLISTS -> listOf(
+            SortField.CUSTOM,
+            SortField.TITLE,
+            SortField.TRACK_COUNT,
+            SortField.DATE_ADDED,
+            SortField.DATE_MODIFIED
+        )
+        listKey == ARTISTS || listKey == GENRES || listKey == FOLDERS -> listOf(
             SortField.TITLE
         )
         else -> listOf(
@@ -101,7 +109,7 @@ object SortListKeys {
     }
 
     fun defaultOptionFor(listKey: String): ListSortOption = when {
-        listKey == QUEUE || listKey.startsWith("playlist:") -> ListSortOption(SortField.CUSTOM, true)
+        listKey == QUEUE || listKey == PLAYLISTS || listKey.startsWith("playlist:") -> ListSortOption(SortField.CUSTOM, true)
         listKey == "sys:recently_added" -> ListSortOption(SortField.DATE_ADDED, false)
         listKey.startsWith("sys:") && listKey != "sys:favorites" -> ListSortOption(SortField.CUSTOM, true)
         listKey == ALBUMS -> ListSortOption(SortField.TITLE, true)
@@ -136,7 +144,7 @@ object SonoraSorter {
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
             SortField.DATE_MODIFIED -> compareBy<TrackEntity> { it.lastModifiedMs }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
-            SortField.CUSTOM -> return tracks
+            SortField.TRACK_COUNT, SortField.CUSTOM -> return tracks
         }
         return tracks.sortedWith(if (option.ascending) comparator else comparator.reversed())
     }
@@ -162,7 +170,7 @@ object SonoraSorter {
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
             SortField.DATE_MODIFIED -> compareBy<QueueItem> { it.lastModifiedMs }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
-            SortField.CUSTOM -> return items
+            SortField.TRACK_COUNT, SortField.CUSTOM -> return items
         }
         return items.sortedWith(if (option.ascending) comparator else comparator.reversed())
     }
@@ -206,9 +214,31 @@ object SonoraSorter {
         return folders.sortedWith(if (option.ascending) comparator else comparator.reversed())
     }
 
-    fun sortPlaylists(playlists: List<PlaylistSummary>, option: ListSortOption): List<PlaylistSummary> {
+    fun sortPlaylists(
+        playlists: List<PlaylistSummary>,
+        option: ListSortOption,
+        customOrderIds: List<Long> = emptyList(),
+        resolvedCounts: Map<Long, Int> = emptyMap()
+    ): List<PlaylistSummary> {
         if (playlists.size <= 1) return playlists
-        val comparator = compareBy<PlaylistSummary, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
+        if (option.field == SortField.CUSTOM) {
+            if (customOrderIds.isEmpty()) return playlists
+            val rank = customOrderIds.withIndex().associate { (i, id) -> id to i }
+            return playlists.sortedWith(
+                compareBy<PlaylistSummary> { rank[it.id] ?: Int.MAX_VALUE }
+                    .thenByDescending { it.isPinned }
+                    .thenByDescending { it.updatedAtMs }
+            )
+        }
+        val comparator: Comparator<PlaylistSummary> = when (option.field) {
+            SortField.TRACK_COUNT -> compareBy<PlaylistSummary> { resolvedCounts[it.id] ?: it.trackCount }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            SortField.DATE_ADDED -> compareBy<PlaylistSummary> { it.createdAtMs }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            SortField.DATE_MODIFIED -> compareBy<PlaylistSummary> { it.updatedAtMs }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            else -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        }
         return playlists.sortedWith(if (option.ascending) comparator else comparator.reversed())
     }
 }

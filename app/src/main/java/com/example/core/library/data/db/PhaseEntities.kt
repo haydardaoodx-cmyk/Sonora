@@ -206,6 +206,9 @@ interface PhaseDao {
     @Query("SELECT * FROM playlist_tracks")
     suspend fun getAllPlaylistTracksSnapshot(): List<PlaylistTrackCrossRef>
 
+    @Query("SELECT * FROM playlist_tracks ORDER BY playlistId ASC, position ASC")
+    fun observeAllPlaylistTracks(): Flow<List<PlaylistTrackCrossRef>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlaylistTracks(refs: List<PlaylistTrackCrossRef>)
 

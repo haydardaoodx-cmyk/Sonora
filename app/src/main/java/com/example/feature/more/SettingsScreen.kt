@@ -99,7 +99,8 @@ fun SettingsScreen(
     onSetAutoBackupEnabled: (Boolean) -> Unit = {},
     onRunBackupNow: () -> Unit = {},
     onRestoreBackupUri: (Uri) -> Unit = {},
-    onUpdateAudioPreferences: ((AudioPreferences) -> AudioPreferences) -> Unit = {}
+    onUpdateAudioPreferences: ((AudioPreferences) -> AudioPreferences) -> Unit = {},
+    onSetPreferLrcOverEmbedded: (Boolean) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -252,7 +253,7 @@ fun SettingsScreen(
                             subtitle = "${settings.scanSettings.folderMode.label} • ${settings.scanSettings.selectedFolders.size} selected",
                             icon = Icons.Rounded.Folder,
                             index = 0,
-                            count = 5,
+                            count = 6,
                             onClick = onOpenFolders,
                             testTag = "settings_folders_row"
                         )
@@ -261,7 +262,7 @@ fun SettingsScreen(
                             subtitle = if (settings.multiValueConfig.enabled) "${settings.multiValueConfig.separators.size} separators • ${settings.multiValueConfig.exceptions.size} exceptions" else "Disabled",
                             icon = Icons.Rounded.Tune,
                             index = 1,
-                            count = 5,
+                            count = 6,
                             onClick = { showMultiValueSheet = true },
                             testTag = "settings_multivalue_row"
                         )
@@ -271,7 +272,7 @@ fun SettingsScreen(
                             checked = settings.scanSettings.hideRecordings,
                             onCheckedChange = onSetHideRecordings,
                             index = 2,
-                            count = 5
+                            count = 6
                         )
                         SettingsSwitchRow(
                             title = "Hide short clips",
@@ -279,14 +280,47 @@ fun SettingsScreen(
                             checked = settings.scanSettings.hideShortClips,
                             onCheckedChange = onSetHideShortClips,
                             index = 3,
-                            count = 5
+                            count = 6
                         )
+                        Surface(
+                            shape = segmentedCardShape(4, 6, outerCorner = 24.dp, innerCorner = 8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Preferred lyrics source", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Choose which source opens first when both .lrc files and embedded tags exist.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    SegmentedButton(
+                                        selected = settings.preferLrcOverEmbedded,
+                                        onClick = { onSetPreferLrcOverEmbedded(true) },
+                                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                                        label = { Text(".lrc files") },
+                                        modifier = Modifier.testTag("settings_lyrics_prefer_lrc")
+                                    )
+                                    SegmentedButton(
+                                        selected = !settings.preferLrcOverEmbedded,
+                                        onClick = { onSetPreferLrcOverEmbedded(false) },
+                                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                                        label = { Text("Embedded tags") },
+                                        modifier = Modifier.testTag("settings_lyrics_prefer_embedded")
+                                    )
+                                }
+                            }
+                        }
                         SettingsActionRow(
                             title = "Rescan library",
                             subtitle = "Check device storage for added or removed tracks",
                             icon = Icons.Rounded.Refresh,
-                            index = 4,
-                            count = 5,
+                            index = 5,
+                            count = 6,
                             onClick = onRescanLibrary,
                             testTag = "settings_rescan_row"
                         )

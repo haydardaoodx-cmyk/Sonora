@@ -18,11 +18,19 @@ data class LoadedLyricsResult(
     val detectedCharset: String = "UTF-8"
 )
 
+data class LyricsBundle(
+    val synced: LoadedLyricsResult? = null,
+    val plain: LoadedLyricsResult? = null,
+    val lrcFile: LoadedLyricsResult? = null,
+    val embedded: LoadedLyricsResult? = null,
+    val preferred: LoadedLyricsResult? = null
+)
+
 /**
  * Loads lyrics from:
- * 1) Embedded tags via TagLib (all common keys including USLT, LYRICS, UNSYNCEDLYRICS, ©lyr, SYLT)
- * 2) Sidecar .lrc / .txt file matching the audio file's base name inside a user-picked SAF tree URI
+ * 1) Sidecar .lrc / .txt file matching the audio file's base name inside a user-picked SAF tree URI
  *    (ACTION_OPEN_DOCUMENT_TREE with persisted read permission — no broad storage permissions needed).
+ * 2) Embedded tags via TagLib (all common keys including USLT, LYRICS, UNSYNCEDLYRICS, ©lyr, SYLT)
  *
  * Automatically detects UTF-8 BOM, UTF-16 LE/BE BOM, strict UTF-8, and falls back to Windows-1256 (Arabic)
  * so Arabic lyrics files never turn into mojibake.
@@ -42,34 +50,78 @@ object LyricsLoader {
         "WM/LYRICS"
     )
 
+    private val LRC_TIMESTAMP_REGEX = Regex("\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?]")
+
+    fun hasSyncedTimestamps(text: String): Boolean = LRC_TIMESTAMP_REGEX.containsMatchIn(text)
+
+    suspend fun loadBundleForTrack(
+        context: Context,
+        contentUriString: String,
+        filePath: String,
+        title: String,
+        safTreeUriString: String,
+        preferLrcOverEmbedded: Boolean = true
+    ): LyricsBundle = withContext(Dispatchers.IO) {
+        val sidecar = if (safTreeUriString.isNotBlank()) {
+            val baseNames = buildSet {
+                if (filePath.isNotBlank()) add(File(filePath).nameWithoutExtension)
+                if (title.isNotBlank()) add(title.trim())
+            }.filter { it.isNotBlank() }
+            findSidecarInSafTree(context, safTreeUriString, baseNames)
+        } else null
+
+        val embedded = if (contentUriString.isNotBlank()) {
+            readEmbeddedLyrics(context, contentUriString)
+        } else null
+
+        val ordered = if (preferLrcOverEmbedded) listOfNotNull(sidecar, embedded) else listOfNotNull(embedded, sidecar)
+        val synced = ordered.firstOrNull { hasSyncedTimestamps(it.content) }
+        val plain = ordered.firstOrNull { !hasSyncedTimestamps(it.content) }
+            ?: ordered.firstOrNull()?.let { src ->
+                // Strip timestamps to offer clean normal lyrics view even when only synced exists
+                val stripped = src.content.lineSequence()
+                    .map { it.replace(LRC_TIMESTAMP_REGEX, "").trim() }
+                    .filter { it.isNotEmpty() && !it.matches(Regex("^\\[[a-zA-Z]+:.*]$")) }
+                    .joinToString("\n")
+                if (stripped.isNotBlank()) {
+                    LoadedLyricsResult(
+                        content = stripped,
+                        sourceLabel = "${src.sourceLabel} (Plain view)",
+                        detectedCharset = src.detectedCharset
+                    )
+                } else null
+            }
+
+        val preferred = if (preferLrcOverEmbedded) {
+            sidecar ?: embedded
+        } else {
+            embedded ?: sidecar
+        }
+
+        LyricsBundle(
+            synced = synced,
+            plain = plain,
+            lrcFile = sidecar,
+            embedded = embedded,
+            preferred = preferred
+        )
+    }
+
     suspend fun loadForTrack(
         context: Context,
         contentUriString: String,
         filePath: String,
         title: String,
-        safTreeUriString: String
-    ): LoadedLyricsResult? = withContext(Dispatchers.IO) {
-        // 1. Try sidecar .lrc from the persisted SAF lyrics folder (matches audio base name)
-        if (safTreeUriString.isNotBlank()) {
-            val baseNames = buildSet {
-                if (filePath.isNotBlank()) {
-                    add(File(filePath).nameWithoutExtension)
-                }
-                if (title.isNotBlank()) {
-                    add(title.trim())
-                }
-            }.filter { it.isNotBlank() }
-
-            findSidecarInSafTree(context, safTreeUriString, baseNames)?.let { return@withContext it }
-        }
-
-        // 2. Try embedded lyrics directly from the audio file via TagLib
-        if (contentUriString.isNotBlank()) {
-            readEmbeddedLyrics(context, contentUriString)?.let { return@withContext it }
-        }
-
-        null
-    }
+        safTreeUriString: String,
+        preferLrcOverEmbedded: Boolean = true
+    ): LoadedLyricsResult? = loadBundleForTrack(
+        context = context,
+        contentUriString = contentUriString,
+        filePath = filePath,
+        title = title,
+        safTreeUriString = safTreeUriString,
+        preferLrcOverEmbedded = preferLrcOverEmbedded
+    ).preferred
 
     fun readEmbeddedLyrics(context: Context, contentUriString: String): LoadedLyricsResult? {
         val uri = runCatching { Uri.parse(contentUriString) }.getOrNull() ?: return null
