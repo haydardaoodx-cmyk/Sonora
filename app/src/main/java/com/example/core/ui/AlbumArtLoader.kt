@@ -65,10 +65,13 @@ data class SonoraArtKey(
     val contentUri: String?,
     val filePath: String?,
     val albumId: Long?,
-    val maxPx: Int = 512
+    val maxPx: Int = 512,
+    val songId: Long = 0L,
+    val lastModifiedMs: Long = 0L,
+    val skipThumbnailCache: Boolean = false
 ) {
     val stableKey: String
-        get() = "${contentUri.orEmpty()}|${filePath.orEmpty()}|${albumId ?: -1L}|$maxPx"
+        get() = "$songId|$lastModifiedMs|${contentUri.orEmpty()}|${filePath.orEmpty()}|${albumId ?: -1L}|$maxPx|${if (skipThumbnailCache) 1 else 0}"
 
     val hasAnySource: Boolean
         get() = !contentUri.isNullOrBlank() || !filePath.isNullOrBlank() || (albumId != null && albumId > 0L)
@@ -78,8 +81,8 @@ class SonoraArtKeyer : Keyer<SonoraArtKey> {
     override fun key(data: SonoraArtKey, options: Options): String {
         val w = options.size.width.pxOrElse { data.maxPx }
         val h = options.size.height.pxOrElse { data.maxPx }
-        val req = maxOf(w, h).coerceIn(64, 1024)
-        return "${data.contentUri.orEmpty()}|${data.filePath.orEmpty()}|${data.albumId ?: -1L}|$req"
+        val req = maxOf(w, h).coerceIn(64, 1280)
+        return "${data.songId}|${data.lastModifiedMs}|${data.contentUri.orEmpty()}|${data.filePath.orEmpty()}|${data.albumId ?: -1L}|$req|${if (data.skipThumbnailCache) "hi" else "std"}"
     }
 }
 
@@ -97,8 +100,8 @@ class SonoraArtFetcher(
         if (!data.hasAnySource) return@withContext null
         val w = options.size.width.pxOrElse { data.maxPx }
         val h = options.size.height.pxOrElse { data.maxPx }
-        val targetPx = maxOf(w, h).coerceIn(96, 1024)
-        val cacheKey = "${data.contentUri.orEmpty()}|${data.filePath.orEmpty()}|${data.albumId ?: -1L}|$targetPx"
+        val targetPx = maxOf(w, h).coerceIn(96, 1280)
+        val cacheKey = "${data.songId}|${data.lastModifiedMs}|${data.contentUri.orEmpty()}|${data.filePath.orEmpty()}|${data.albumId ?: -1L}|$targetPx"
         if (AlbumArtResolver.isKnownMissing(cacheKey)) return@withContext null
 
         val bitmap = AlbumArtResolver.loadBitmapDirect(
@@ -106,7 +109,8 @@ class SonoraArtFetcher(
             contentUri = data.contentUri,
             filePath = data.filePath,
             albumId = data.albumId,
-            maxSizePx = targetPx
+            maxSizePx = targetPx,
+            skipThumbnailCache = data.skipThumbnailCache
         )
         if (bitmap == null) {
             AlbumArtResolver.markMissing(cacheKey)
@@ -180,21 +184,69 @@ object AlbumArtResolver {
         }
     }
 
+    private val paletteCache = LruCache<String, com.example.core.designsystem.SonoraArtworkPalette>(96)
+
+    private fun paletteCacheKey(songId: Long, lastModifiedMs: Long, contentUri: String?, albumId: Long?): String =
+        if (songId > 0L) "song:$songId:$lastModifiedMs"
+        else accentCacheKey(contentUri, albumId)
+
+    fun getCachedPalette(
+        songId: Long,
+        lastModifiedMs: Long,
+        contentUri: String?,
+        albumId: Long?
+    ): com.example.core.designsystem.SonoraArtworkPalette? {
+        val key = paletteCacheKey(songId, lastModifiedMs, contentUri, albumId)
+        return synchronized(paletteCache) { paletteCache.get(key) }
+    }
+
+    suspend fun extractArtworkPalette(
+        context: Context,
+        songId: Long,
+        lastModifiedMs: Long,
+        contentUri: String?,
+        filePath: String?,
+        albumId: Long?,
+        fallbackAccent: Color
+    ): com.example.core.designsystem.SonoraArtworkPalette {
+        val key = paletteCacheKey(songId, lastModifiedMs, contentUri, albumId)
+        synchronized(paletteCache) { paletteCache.get(key) }?.let { return it }
+        val tinyBitmap = withContext(Dispatchers.IO) {
+            loadBitmapDirect(context, contentUri, filePath, albumId, maxSizePx = 128, skipThumbnailCache = false)
+        } ?: return com.example.core.designsystem.SonoraArtworkPalette.fromAccent(fallbackAccent)
+        return try {
+            val extracted = withContext(Dispatchers.Default) {
+                com.example.core.designsystem.SonoraColorEngine.extractArtworkPalette(tinyBitmap, fallbackAccent)
+            }
+            synchronized(paletteCache) { paletteCache.put(key, extracted) }
+            if (extracted.isFromArtwork) {
+                synchronized(accentCache) { accentCache.put(accentCacheKey(contentUri, albumId), extracted.vibrant.toArgb()) }
+            }
+            extracted
+        } finally {
+            runCatching { if (!tinyBitmap.isRecycled) tinyBitmap.recycle() }
+        }
+    }
+
     internal fun loadBitmapDirect(
         context: Context,
         contentUri: String?,
         filePath: String?,
         albumId: Long?,
-        maxSizePx: Int
+        maxSizePx: Int,
+        skipThumbnailCache: Boolean = false
     ): Bitmap? {
         return try {
-            ThumbnailDiskCache.read(context, contentUri, filePath, albumId, maxSizePx)?.let {
-                return it
+            // Never reuse small cached thumbnails for large Now Playing artwork requests.
+            if (!skipThumbnailCache && maxSizePx <= 400) {
+                ThumbnailDiskCache.read(context, contentUri, filePath, albumId, maxSizePx)?.let {
+                    return it
+                }
             }
             val decoded = loadEmbeddedPicture(context, contentUri, maxSizePx)
                 ?: loadFolderCover(filePath, maxSizePx)
                 ?: loadMediaStoreAlbumArt(context, contentUri, albumId, maxSizePx)
-            if (decoded != null) {
+            if (decoded != null && !skipThumbnailCache && maxSizePx <= 400) {
                 ThumbnailDiskCache.write(context, contentUri, filePath, albumId, maxSizePx, decoded)
             }
             decoded
@@ -365,15 +417,28 @@ object ArtworkPreloader {
         context: Context,
         items: List<Triple<String?, String?, Long?>>, // contentUri, filePath, albumId
         currentIndex: Int,
-        nowPlayingPx: Int = 720
+        nowPlayingPx: Int = 720,
+        songIds: List<Long> = emptyList(),
+        modifiedTimes: List<Long> = emptyList(),
+        fallbackAccent: Color = Color(0xFF4F6DF5)
     ) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
         val loader = SingletonImageLoader.get(context.applicationContext)
-        val start = (currentIndex - 2).coerceAtLeast(0)
-        val end = (currentIndex + 2).coerceAtMost(items.lastIndex)
+        val start = (currentIndex - 1).coerceAtLeast(0)
+        val end = (currentIndex + 1).coerceAtMost(items.lastIndex)
         for (i in start..end) {
             val (uri, path, albumId) = items[i]
-            val key = SonoraArtKey(uri, path, albumId, nowPlayingPx)
+            val sId = songIds.getOrElse(i) { 0L }
+            val modMs = modifiedTimes.getOrElse(i) { 0L }
+            val key = SonoraArtKey(
+                contentUri = uri,
+                filePath = path,
+                albumId = albumId,
+                maxPx = nowPlayingPx,
+                songId = sId,
+                lastModifiedMs = modMs,
+                skipThumbnailCache = true
+            )
             if (!key.hasAnySource) continue
             val request = ImageRequest.Builder(context.applicationContext)
                 .data(key)
@@ -382,18 +447,16 @@ object ArtworkPreloader {
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .build()
             runCatching { loader.enqueue(request) }
-            // Also warm Music/.thumbnail disk cache and seed color off the main thread
             runCatching {
-                val bmp = AlbumArtResolver.loadBitmapDirect(
+                AlbumArtResolver.extractArtworkPalette(
                     context = context.applicationContext,
+                    songId = sId,
+                    lastModifiedMs = modMs,
                     contentUri = uri,
                     filePath = path,
                     albumId = albumId,
-                    maxSizePx = nowPlayingPx
+                    fallbackAccent = fallbackAccent
                 )
-                if (bmp != null) {
-                    AlbumArtResolver.extractSeedColor(context.applicationContext, uri, path, albumId)
-                }
             }
         }
     }
@@ -416,11 +479,22 @@ fun SonoraArtwork(
     shape: Shape = RoundedCornerShape(12.dp),
     iconSize: Dp = 24.dp,
     maxDecodePx: Int = 256,
+    songId: Long = 0L,
+    lastModifiedMs: Long = 0L,
+    skipThumbnailCache: Boolean = false,
     onAccentColor: ((Color?) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val artKey = remember(contentUri, filePath, albumId, maxDecodePx) {
-        SonoraArtKey(contentUri, filePath, albumId, maxDecodePx)
+    val artKey = remember(songId, lastModifiedMs, contentUri, filePath, albumId, maxDecodePx, skipThumbnailCache) {
+        SonoraArtKey(
+            contentUri = contentUri,
+            filePath = filePath,
+            albumId = albumId,
+            maxPx = maxDecodePx,
+            songId = songId,
+            lastModifiedMs = lastModifiedMs,
+            skipThumbnailCache = skipThumbnailCache
+        )
     }
 
     if (onAccentColor != null && artKey.hasAnySource) {

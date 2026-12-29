@@ -49,6 +49,10 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.getValue
@@ -59,10 +63,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.ui.AudioPermissions
 import com.example.core.ui.ThumbnailDiskCache
 import com.example.core.designsystem.segmentedCardShape
 import com.example.core.library.data.ScanStatus
 import com.example.core.library.data.prefs.FolderFilterMode
+import com.example.core.library.data.prefs.MusicSourceMode
 import com.example.core.library.data.prefs.ScanSettings
 import com.example.core.library.scanner.DiscoveredFolder
 
@@ -82,11 +88,13 @@ fun ScannerScreen(
     onSetHideShortClips: (Boolean) -> Unit,
     onRespectNoMediaChange: (Boolean) -> Unit,
     onMinDurationChange: (Int) -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    onSetMusicSourceMode: (MusicSourceMode) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     var showExplorer by remember { mutableStateOf(false) }
+    val hasAudioPerm = remember(discoveredFolders) { AudioPermissions.hasAudioPermission(context) }
     val hasAllFiles = remember(discoveredFolders, showExplorer) {
         ThumbnailDiskCache.hasAllFilesAccess()
     }
@@ -159,88 +167,210 @@ fun ScannerScreen(
                     }
                 }
 
-                item(key = "all_files_card") {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (hasAllFiles) MaterialTheme.colorScheme.tertiaryContainer
-                        else MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                item(key = "music_source_cards") {
+                    val isAllMode = scanSettings.musicSourceMode == MusicSourceMode.ALL_DEVICE_MUSIC
+                    val isSelectedMode = scanSettings.musicSourceMode == MusicSourceMode.SELECTED_FOLDERS
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Music source", style = MaterialTheme.typography.titleMedium)
+
+                        // Option 1: Scan all device music
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = if (isAllMode) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerLow,
+                            onClick = { onSetMusicSourceMode(MusicSourceMode.ALL_DEVICE_MUSIC) },
+                            modifier = Modifier.fillMaxWidth().testTag("scanner_mode_all_device")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LibraryMusic,
+                                        contentDescription = null,
+                                        tint = if (isAllMode) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.primary
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Scan all device music",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isAllMode) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Uses standard audio permission & MediaStore. You can still include or exclude folders below without extra permissions.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isAllMode) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (isAllMode) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = if (isAllMode) "Selected" else "Not selected",
+                                        tint = if (isAllMode) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isAllMode && !hasAudioPerm) {
+                                    FilledTonalButton(
+                                        onClick = { AudioPermissions.openAppSettings(context) },
+                                        modifier = Modifier.testTag("scanner_open_audio_settings_btn")
+                                    ) {
+                                        Text("Audio permission needed · Open Settings")
+                                    }
+                                }
+                            }
+                        }
+
+                        // Option 2: Select folders (All Files Access)
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = if (isSelectedMode) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerLow,
+                            onClick = { onSetMusicSourceMode(MusicSourceMode.SELECTED_FOLDERS) },
+                            modifier = Modifier.fillMaxWidth().testTag("scanner_mode_selected_folders")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Security,
+                                        contentDescription = null,
+                                        tint = if (isSelectedMode) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.primary
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Select folders",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isSelectedMode) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (hasAllFiles)
+                                                "All Files Access active. Scans only ticked folders, direct .lrc lyrics & $cacheLabel cache."
+                                            else
+                                                "Needs All Files Access so Sonora can browse your folder tree, read sidecar .lrc lyrics, and scan only the folders you tick.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isSelectedMode) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (isSelectedMode) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = if (isSelectedMode) "Selected" else "Not selected",
+                                        tint = if (isSelectedMode) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (!hasAllFiles && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                        Button(
+                                            onClick = {
+                                                val intent = Intent(
+                                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                                    Uri.parse("package:${context.packageName}")
+                                                )
+                                                runCatching { context.startActivity(intent) }.onFailure {
+                                                    runCatching {
+                                                        context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("scanner_grant_all_files_btn")
+                                        ) {
+                                            Text("Grant access")
+                                        }
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            onSetMusicSourceMode(MusicSourceMode.SELECTED_FOLDERS)
+                                            showExplorer = true
+                                        },
+                                        modifier = Modifier.testTag("scanner_open_explorer_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text("Choose folders")
+                                    }
+                                }
+                            }
+                        }
+
+                        // Exact Material tip card directly under Option 2
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier.fillMaxWidth().testTag("scanner_folders_tip_card")
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Security,
+                                    imageVector = Icons.Rounded.Lightbulb,
                                     contentDescription = null,
-                                    tint = if (hasAllFiles) MaterialTheme.colorScheme.onTertiaryContainer
-                                    else MaterialTheme.colorScheme.onSecondaryContainer
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (hasAllFiles) "All Files Access active" else "Enable All Files Access",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (hasAllFiles) MaterialTheme.colorScheme.onTertiaryContainer
-                                        else MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                    Text(
-                                        text = if (hasAllFiles)
-                                            "Direct music indexer, sidecar .lrc discovery, and $cacheLabel cache ready."
-                                        else
-                                            "Unlocks the mini folder explorer, direct .lrc lyrics, fast indexer & Music/.thumbnail cache.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (hasAllFiles) MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
-                                        else MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                                    )
-                                }
+                                Text(
+                                    text = "Tip: Select folders is better and faster.",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!hasAllFiles && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                    Button(
-                                        onClick = {
-                                            val intent = Intent(
-                                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                                Uri.parse("package:${context.packageName}")
-                                            )
-                                            runCatching { context.startActivity(intent) }.onFailure {
-                                                runCatching {
-                                                    context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                                                }
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("scanner_grant_all_files_btn")
-                                    ) {
-                                        Text("Grant access")
-                                    }
-                                }
-                                FilledTonalButton(
-                                    onClick = { showExplorer = true },
-                                    modifier = Modifier.testTag("scanner_open_explorer_btn")
+                        }
+
+                        if (isSelectedMode && scanSettings.selectedFolders.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth().testTag("scanner_empty_selected_warning")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.size(6.dp))
-                                    Text("Browse folders")
+                                    Text(
+                                        text = "No folders ticked — your library stays empty until you choose at least one folder.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = { showExplorer = true }) {
+                                        Text("Choose folders")
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                item(key = "scan_mode") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Folder mode", style = MaterialTheme.typography.titleMedium)
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            FolderFilterMode.entries.forEachIndexed { idx, mode ->
-                                SegmentedButton(
-                                    selected = scanSettings.folderMode == mode,
-                                    onClick = { onSetFolderMode(mode) },
-                                    shape = SegmentedButtonDefaults.itemShape(idx, FolderFilterMode.entries.size),
-                                    label = { Text(if (mode == FolderFilterMode.INCLUSIVE) "Include only" else "Exclude selected") }
-                                )
+                if (scanSettings.musicSourceMode == MusicSourceMode.ALL_DEVICE_MUSIC) {
+                    item(key = "scan_mode") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Folder filter", style = MaterialTheme.typography.titleMedium)
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                FolderFilterMode.entries.forEachIndexed { idx, mode ->
+                                    SegmentedButton(
+                                        selected = scanSettings.folderMode == mode,
+                                        onClick = { onSetFolderMode(mode) },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, FolderFilterMode.entries.size),
+                                        label = { Text(if (mode == FolderFilterMode.INCLUSIVE) "Include only" else "Exclude selected") }
+                                    )
+                                }
                             }
                         }
                     }
@@ -328,8 +458,10 @@ fun ScannerScreen(
                 }
 
                 item(key = "folders_header") {
+                    val isIncl = scanSettings.musicSourceMode == MusicSourceMode.SELECTED_FOLDERS ||
+                        scanSettings.folderMode == FolderFilterMode.INCLUSIVE
                     Text(
-                        text = if (scanSettings.folderMode == FolderFilterMode.INCLUSIVE)
+                        text = if (isIncl)
                             "Folders to include (${scanSettings.selectedFolders.size})"
                         else "Folders to exclude (${scanSettings.selectedFolders.size})",
                         style = MaterialTheme.typography.titleMedium,
@@ -391,7 +523,8 @@ fun ScannerScreen(
     if (showExplorer) {
         MusicFolderExplorerSheet(
             selectedFolders = scanSettings.selectedFolders,
-            isInclusiveMode = scanSettings.folderMode == FolderFilterMode.INCLUSIVE,
+            isInclusiveMode = scanSettings.musicSourceMode == MusicSourceMode.SELECTED_FOLDERS ||
+                scanSettings.folderMode == FolderFilterMode.INCLUSIVE,
             onToggleFolder = onToggleFolder,
             onApplyAndScan = onRunScan,
             onDismiss = {

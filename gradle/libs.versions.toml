@@ -55,6 +55,7 @@ graphicsShapes = "1.1.0"
 backdrop = "2.0.2"
 cloudy = "0.7.1"
 taglib = "1.0.6"
+composeMeshGradient = "0.3.0"
 
 
 [libraries]
@@ -127,6 +128,7 @@ androidx-graphics-shapes = { group = "androidx.graphics", name = "graphics-shape
 kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
 skydoves-cloudy = { group = "com.github.skydoves", name = "cloudy", version.ref = "cloudy" }
 kyant-taglib = { group = "io.github.kyant0", name = "taglib", version.ref = "taglib" }
+compose-mesh-gradient = { group = "io.github.om252345", name = "composemeshgradient", version.ref = "composeMeshGradient" }
 
 
 [plugins]

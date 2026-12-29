@@ -86,14 +86,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.AlbumArtGestureAction
 import com.example.core.designsystem.AmbientEffectId
 import com.example.core.designsystem.BackgroundStyleId
 import com.example.core.designsystem.ElementShapeConfig
 import com.example.core.designsystem.FontPresetId
+import com.example.core.designsystem.GestureConfig
 import com.example.core.designsystem.GlassConfig
 import com.example.core.designsystem.GlassStyle
 import com.example.core.designsystem.GlassSurface
 import com.example.core.designsystem.NowPlayingDesignId
+import com.example.core.designsystem.ProgressBarStyleId
 import com.example.core.designsystem.ShapeChoice
 import com.example.core.designsystem.ShapePresetId
 import com.example.core.designsystem.SonoraAmbientParticles
@@ -110,6 +113,7 @@ import com.example.core.designsystem.sonoraArabicFallbackFont
 import com.example.core.designsystem.sonoraPreviewBodyFont
 import com.example.core.designsystem.sonoraPreviewDisplayFont
 import com.example.core.library.tags.MultiValueConfig
+import com.example.feature.player.SonoraProgressBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -467,10 +471,10 @@ fun ColorsAndMotionStudioSheet(
                 }
             }
 
-            // Live background preview
-            Text("Now Playing background", style = MaterialTheme.typography.titleSmall)
+            // Live background preview with all 13 new animated styles
+            Text("Now Playing background (${BackgroundStyleId.entries.size} styles)", style = MaterialTheme.typography.titleSmall)
             Box(
-                modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(24.dp))
+                modifier = Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(24.dp))
             ) {
                 SonoraAnimatedBackground(
                     style = config.backgroundStyle,
@@ -478,17 +482,70 @@ fun ColorsAndMotionStudioSheet(
                     speed = config.backgroundSpeed,
                     active = true
                 )
-                Box(modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-                    Text(config.backgroundStyle.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
+                ) {
+                    Text(
+                        text = "${config.backgroundStyle.label} • ${config.backgroundStyle.subtitle}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 BackgroundStyleId.entries.forEach { bg ->
-                    FilterChip(
-                        selected = config.backgroundStyle == bg,
-                        onClick = { onUpdate { it.copy(backgroundStyle = bg) } },
-                        label = { Text(bg.label) }
-                    )
+                    val selected = config.backgroundStyle == bg
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .width(86.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onUpdate { it.copy(backgroundStyle = bg) } }
+                            .padding(2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(60.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                        ) {
+                            SonoraAnimatedBackground(
+                                style = bg,
+                                intensity = config.backgroundIntensity,
+                                speed = config.backgroundSpeed,
+                                active = selected
+                            )
+                            if (selected) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = bg.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             Text("Intensity: ${(config.backgroundIntensity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
@@ -1016,6 +1073,209 @@ fun MultiValueSplittingSheet(
                 Icon(Icons.Rounded.Refresh, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Re-index & rescan library")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProgressBarStylesSheet(
+    current: ProgressBarStyleId,
+    onSelect: (ProgressBarStyleId) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "Progress bar styles (${ProgressBarStyleId.entries.size})",
+                style = MaterialTheme.typography.headlineSmall
+            )
+            Text(
+                "Applies across all 10 Now Playing designs including Expressive.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            ProgressBarStyleId.entries.forEachIndexed { idx, style ->
+                val selected = style == current
+                Surface(
+                    shape = segmentedCardShape(idx, ProgressBarStyleId.entries.size, 22.dp, 8.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainer,
+                    onClick = { onSelect(style) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    style.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    style.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        SonoraProgressBar(
+                            value = 0.56f,
+                            onValueChange = {},
+                            style = style,
+                            activeColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                            inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
+                            isPlaying = selected,
+                            interactive = false,
+                            height = 36.dp,
+                            bookmarkFractions = listOf(0.24f, 0.78f),
+                            loopStartFraction = 0.35f,
+                            loopEndFraction = 0.68f,
+                            testTag = "preview_pb_${style.id}"
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun GesturesSettingsSheet(
+    current: GestureConfig,
+    onUpdate: (GestureConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Album art gestures", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "Pick what tap, double tap, and long press do on the Now Playing cover. Swipes always change tracks, open queue, or close.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                FilledTonalButton(onClick = { onUpdate(GestureConfig()) }) {
+                    Text("Reset")
+                }
+            }
+
+            GestureSlotPicker(
+                title = "Single tap",
+                selected = current.singleTap,
+                defaultAction = AlbumArtGestureAction.PLAY_PAUSE,
+                onSelect = { onUpdate(current.copy(singleTap = it)) }
+            )
+            GestureSlotPicker(
+                title = "Double tap",
+                selected = current.doubleTap,
+                defaultAction = AlbumArtGestureAction.FAVORITE,
+                onSelect = { onUpdate(current.copy(doubleTap = it)) }
+            )
+            GestureSlotPicker(
+                title = "Long press",
+                selected = current.longPress,
+                defaultAction = AlbumArtGestureAction.OPTIONS_MENU,
+                onSelect = { onUpdate(current.copy(longPress = it)) }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GestureSlotPicker(
+    title: String,
+    selected: AlbumArtGestureAction,
+    defaultAction: AlbumArtGestureAction,
+    onSelect: (AlbumArtGestureAction) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (selected == defaultAction) "${selected.label} (default)" else selected.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                selected.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AlbumArtGestureAction.entries.forEach { action ->
+                    FilterChip(
+                        selected = action == selected,
+                        onClick = { onSelect(action) },
+                        label = { Text(action.label) }
+                    )
+                }
             }
         }
     }

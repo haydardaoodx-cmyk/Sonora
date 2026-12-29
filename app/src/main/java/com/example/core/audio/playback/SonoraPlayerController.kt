@@ -39,6 +39,7 @@ data class PlaybackUiState(
     val queue: List<QueueItem> = emptyList(),
     val currentIndex: Int = 0,
     val isPlaying: Boolean = false,
+    val playWhenReady: Boolean = false,
     val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -96,6 +97,9 @@ class SonoraPlayerController(
     private val _artworkAccent = MutableStateFlow<Color?>(null)
     val artworkAccent: StateFlow<Color?> = _artworkAccent.asStateFlow()
 
+    private val _artworkPalette = MutableStateFlow<com.example.core.designsystem.SonoraArtworkPalette?>(null)
+    val artworkPalette: StateFlow<com.example.core.designsystem.SonoraArtworkPalette?> = _artworkPalette.asStateFlow()
+
     fun connect() {
         if (controller != null) return
         val token = SessionToken(context, ComponentName(context, SonoraPlaybackService::class.java))
@@ -150,7 +154,12 @@ class SonoraPlayerController(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            _state.update { it.copy(isPlaying = isPlaying, playbackError = if (isPlaying) null else it.playbackError) }
+            val pwr = controller?.playWhenReady ?: isPlaying
+            _state.update { it.copy(isPlaying = isPlaying, playWhenReady = pwr, playbackError = if (isPlaying) null else it.playbackError) }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _state.update { it.copy(playWhenReady = playWhenReady) }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -205,6 +214,7 @@ class SonoraPlayerController(
                 queue = items,
                 currentIndex = idx,
                 isPlaying = mc.isPlaying,
+                playWhenReady = mc.playWhenReady,
                 isBuffering = mc.playbackState == Player.STATE_BUFFERING,
                 positionMs = mc.currentPosition.coerceAtLeast(0L),
                 durationMs = dur,
@@ -224,7 +234,7 @@ class SonoraPlayerController(
             refreshFavorite(activeFp)
         }
         if (activeItem != null) {
-            val key = "${activeItem.albumId ?: -1L}|${activeItem.contentUri}"
+            val key = "${activeItem.trackId}|${activeItem.lastModifiedMs}|${activeItem.albumId ?: -1L}|${activeItem.contentUri}"
             if (key != lastAccentKey) {
                 extractAndPreloadArtwork(activeItem, items, idx)
             }
@@ -232,27 +242,43 @@ class SonoraPlayerController(
     }
 
     private fun extractAndPreloadArtwork(activeItem: QueueItem, queue: List<QueueItem>, idx: Int) {
-        val key = "${activeItem.albumId ?: -1L}|${activeItem.contentUri}"
+        val key = "${activeItem.trackId}|${activeItem.lastModifiedMs}|${activeItem.albumId ?: -1L}|${activeItem.contentUri}"
         lastAccentKey = key
-        AlbumArtResolver.getCachedSeedColor(activeItem.contentUri, activeItem.albumId)?.let { cached ->
+        AlbumArtResolver.getCachedPalette(
+            songId = activeItem.trackId,
+            lastModifiedMs = activeItem.lastModifiedMs,
+            contentUri = activeItem.contentUri,
+            albumId = activeItem.albumId
+        )?.let { cached ->
+            _artworkPalette.value = cached
+            _artworkAccent.value = if (cached.isFromArtwork) cached.vibrant else null
+        } ?: AlbumArtResolver.getCachedSeedColor(activeItem.contentUri, activeItem.albumId)?.let { cached ->
             _artworkAccent.value = cached
         }
         preloadJob?.cancel()
         preloadJob = scope.launch(Dispatchers.IO) {
-            val color = AlbumArtResolver.extractSeedColor(
+            val fallback = _artworkAccent.value ?: com.example.core.designsystem.SonoraCalmBlueSeed
+            val palette = AlbumArtResolver.extractArtworkPalette(
                 context = context,
+                songId = activeItem.trackId,
+                lastModifiedMs = activeItem.lastModifiedMs,
                 contentUri = activeItem.contentUri,
                 filePath = activeItem.filePath,
-                albumId = activeItem.albumId
+                albumId = activeItem.albumId,
+                fallbackAccent = fallback
             )
             if (lastAccentKey == key) {
-                _artworkAccent.value = color
+                _artworkPalette.value = palette
+                _artworkAccent.value = if (palette.isFromArtwork) palette.vibrant else null
             }
             ArtworkPreloader.preloadNeighbors(
                 context = context,
                 items = queue.map { Triple(it.contentUri, it.filePath, it.albumId) },
                 currentIndex = idx,
-                nowPlayingPx = 720
+                nowPlayingPx = 720,
+                songIds = queue.map { it.trackId },
+                modifiedTimes = queue.map { it.lastModifiedMs },
+                fallbackAccent = if (palette.isFromArtwork) palette.vibrant else fallback
             )
         }
     }
@@ -667,6 +693,78 @@ class SonoraPlayerController(
 
     fun clearAbLoop() {
         _state.update { it.copy(loopStartMs = null, loopEndMs = null) }
+    }
+
+    /**
+     * Cycles A-B repeat: sets A, then sets B, then clears the loop.
+     */
+    fun cycleAbLoopAtCurrentPosition(): String {
+        val st = _state.value
+        val pos = st.positionMs.coerceAtLeast(0L)
+        return when {
+            st.loopStartMs == null -> {
+                setLoopPointA(pos)
+                "Loop A set"
+            }
+            st.loopEndMs == null -> {
+                if (pos > st.loopStartMs + 500L) {
+                    setLoopPointB(pos)
+                    "A-B loop active"
+                } else {
+                    clearAbLoop()
+                    "Loop B must be after A"
+                }
+            }
+            else -> {
+                clearAbLoop()
+                "A-B loop cleared"
+            }
+        }
+    }
+
+    /**
+     * Immediately removes unticked/excluded folders' tracks from the live queue and stops/skips
+     * playback if the currently playing track is no longer allowed.
+     */
+    fun filterQueueByAllowedPaths(isAllowedPath: (String) -> Boolean) {
+        val mc = controller ?: return
+        val current = _state.value.queue
+        if (current.isEmpty()) return
+        val allowed = current.filter { isAllowedPath(it.filePath) }
+        if (allowed.size == current.size) return
+
+        originalUnshuffledQueue = originalUnshuffledQueue.filter { isAllowedPath(it.filePath) }
+        if (allowed.isEmpty()) {
+            mc.stop()
+            mc.clearMediaItems()
+            _state.update {
+                it.copy(
+                    queue = emptyList(),
+                    currentIndex = 0,
+                    isPlaying = false,
+                    playWhenReady = false,
+                    positionMs = 0L,
+                    durationMs = 0L
+                )
+            }
+            lastAccentKey = ""
+            _artworkPalette.value = null
+            _artworkAccent.value = null
+            return
+        }
+
+        val activeItem = current.getOrNull(mc.currentMediaItemIndex)
+        val activeStillAllowed = activeItem != null && isAllowedPath(activeItem.filePath)
+        if (activeStillAllowed && activeItem != null) {
+            val newIdx = allowed.indexOfFirst { it.instanceId == activeItem.instanceId }.coerceAtLeast(0)
+            applyQueueOrderAroundActive(mc, mc.currentMediaItemIndex, allowed, newIdx)
+        } else {
+            val wasPlaying = mc.playWhenReady
+            mc.setMediaItems(allowed.map(QueueItem::toMediaItem), 0, 0L)
+            mc.prepare()
+            if (wasPlaying) mc.play() else mc.pause()
+        }
+        syncFromController(rebuildQueue = true)
     }
 
     fun toggleCurrentFavorite() {

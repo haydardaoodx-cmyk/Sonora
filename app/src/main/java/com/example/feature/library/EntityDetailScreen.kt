@@ -84,7 +84,8 @@ enum class EntityKind(val label: String) {
     GENRE("Genre"),
     YEAR("Year"),
     COMPOSER("Composer"),
-    MOOD("Mood")
+    MOOD("Mood"),
+    FOLDER("Folder")
 }
 
 data class EntityPageTarget(
@@ -203,6 +204,12 @@ fun EntityDetailScreen(
                             track.composer.trim().lowercase() == needle
                     }
                     EntityKind.MOOD -> true
+                    EntityKind.FOLDER -> {
+                        val normTarget = rawName.trimEnd('/').lowercase()
+                        val trackDir = track.filePath.substringBeforeLast('/', missingDelimiterValue = "").trimEnd('/').lowercase()
+                        val relDir = track.folderPath.trimEnd('/').lowercase()
+                        normTarget.isNotEmpty() && (trackDir == normTarget || relDir == normTarget || trackDir.endsWith("/$normTarget"))
+                    }
                 }
             }
         }

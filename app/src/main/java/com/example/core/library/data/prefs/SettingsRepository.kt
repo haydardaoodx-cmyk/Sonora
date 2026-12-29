@@ -23,6 +23,16 @@ private val Context.sonoraDataStore: DataStore<Preferences> by preferencesDataSt
     name = "sonora_settings"
 )
 
+enum class MusicSourceMode(val id: String, val label: String) {
+    ALL_DEVICE_MUSIC("all_device_music", "Scan all device music"),
+    SELECTED_FOLDERS("selected_folders", "Select folders");
+
+    companion object {
+        fun fromId(id: String?): MusicSourceMode =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: ALL_DEVICE_MUSIC
+    }
+}
+
 enum class FolderFilterMode(val id: String, val label: String) {
     INCLUSIVE("inclusive", "Include selected folders"),
     EXCLUSIVE("exclusive", "Exclude selected folders");
@@ -83,6 +93,7 @@ enum class NavTab(val id: String, val label: String) {
 }
 
 data class ScanSettings(
+    val musicSourceMode: MusicSourceMode = MusicSourceMode.ALL_DEVICE_MUSIC,
     val folderMode: FolderFilterMode = FolderFilterMode.EXCLUSIVE,
     val selectedFolders: Set<String> = emptySet(),
     val includedFolders: Set<String> = emptySet(),
@@ -94,13 +105,40 @@ data class ScanSettings(
     val minFileSizeKb: Int = 64,
     val lastScanEpochMs: Long = 0L
 ) {
-    fun effectiveIncludedFolders(): Set<String> =
-        if (folderMode == FolderFilterMode.INCLUSIVE) selectedFolders.ifEmpty { includedFolders }
-        else emptySet()
+    fun effectiveIncludedFolders(): Set<String> = when {
+        musicSourceMode == MusicSourceMode.SELECTED_FOLDERS -> selectedFolders.ifEmpty { includedFolders }
+        folderMode == FolderFilterMode.INCLUSIVE -> selectedFolders.ifEmpty { includedFolders }
+        else -> emptySet()
+    }
 
-    fun effectiveExcludedFolders(): Set<String> =
-        if (folderMode == FolderFilterMode.EXCLUSIVE) selectedFolders.ifEmpty { excludedFolders }
-        else emptySet()
+    fun effectiveExcludedFolders(): Set<String> = when {
+        musicSourceMode == MusicSourceMode.SELECTED_FOLDERS -> emptySet()
+        folderMode == FolderFilterMode.EXCLUSIVE -> selectedFolders.ifEmpty { excludedFolders }
+        else -> emptySet()
+    }
+
+    /**
+     * Strict folder filter check shared between scanner diff and live playback queue pruning.
+     * When [MusicSourceMode.SELECTED_FOLDERS] (or INCLUSIVE mode) has 0 selected folders,
+     * returns false (never falls back to allowing all device music).
+     */
+    fun isFolderPathAllowed(folderOrFilePath: String): Boolean {
+        val norm = folderOrFilePath.replace('\\', '/').trimEnd('/').lowercase()
+        if (musicSourceMode == MusicSourceMode.SELECTED_FOLDERS || folderMode == FolderFilterMode.INCLUSIVE) {
+            val included = effectiveIncludedFolders()
+            if (included.isEmpty()) return false
+            return included.any { inc ->
+                val incNorm = inc.replace('\\', '/').trimEnd('/').lowercase()
+                incNorm.isNotEmpty() && (norm == incNorm || norm.startsWith("$incNorm/"))
+            }
+        }
+        val excluded = effectiveExcludedFolders()
+        if (excluded.isEmpty()) return true
+        return excluded.none { ex ->
+            val exNorm = ex.replace('\\', '/').trimEnd('/').lowercase()
+            exNorm.isNotEmpty() && (norm == exNorm || norm.startsWith("$exNorm/"))
+        }
+    }
 }
 
 data class AudioPreferences(
@@ -209,6 +247,7 @@ class SettingsRepository(private val context: Context) {
         val SORT_BY_LIST = stringPreferencesKey("sort_by_list")
 
         // Phase 8 Folder & library filter settings
+        val MUSIC_SOURCE_MODE = stringPreferencesKey("music_source_mode")
         val FOLDER_MODE = stringPreferencesKey("folder_mode")
         val SELECTED_FOLDERS = stringSetPreferencesKey("selected_folders")
         val INCLUDED_FOLDERS = stringSetPreferencesKey("included_folders")
@@ -314,6 +353,7 @@ class SettingsRepository(private val context: Context) {
             ?: if (mode == FolderFilterMode.INCLUSIVE) legacyIncluded else legacyExcluded
 
         return ScanSettings(
+            musicSourceMode = MusicSourceMode.fromId(prefs[Keys.MUSIC_SOURCE_MODE]),
             folderMode = mode,
             selectedFolders = selected,
             includedFolders = if (mode == FolderFilterMode.INCLUSIVE) selected else emptySet(),
@@ -439,6 +479,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateScanSettings(transform: (ScanSettings) -> ScanSettings) {
         context.sonoraDataStore.edit { prefs ->
             val updated = transform(readScanSettings(prefs))
+            prefs[Keys.MUSIC_SOURCE_MODE] = updated.musicSourceMode.id
             prefs[Keys.FOLDER_MODE] = updated.folderMode.id
             prefs[Keys.SELECTED_FOLDERS] = updated.selectedFolders
             prefs[Keys.INCLUDED_FOLDERS] = updated.effectiveIncludedFolders()

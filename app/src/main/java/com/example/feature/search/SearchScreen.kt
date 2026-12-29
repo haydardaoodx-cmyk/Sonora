@@ -67,8 +67,14 @@ fun SearchScreen(
         SonoraSorter.sortTracks(searchState.results, sortOption)
     }
 
+    val tokens = com.example.core.designsystem.SonoraTheme.tokens
+    val heavyWeight = com.example.core.designsystem.sonoraHeavyWeight(tokens.themeConfig.fontPreset)
+
     Box(modifier = modifier.fillMaxSize()) {
-        SonoraAmbientParticles(enabled = particlesEnabled, modifier = Modifier.fillMaxSize())
+        com.example.core.designsystem.SonoraTopLeftGlowBackdrop(
+            collapseProgressProvider = { 0f },
+            modifier = Modifier.align(Alignment.TopStart)
+        )
 
         Column(
             modifier = Modifier
@@ -84,11 +90,13 @@ fun SearchScreen(
             ) {
                 Text(
                     text = "Search",
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 38.sp,
+                        lineHeight = 42.sp,
+                        fontWeight = heavyWeight,
+                        letterSpacing = (-1.0).sp
                     ),
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = tokens.headerTitleColor
                 )
                 SonoraSortPill(
                     listKey = SortListKeys.SEARCH,

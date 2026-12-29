@@ -28,10 +28,12 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -112,6 +114,8 @@ fun SettingsScreen(
     var showShapesSheet by remember { mutableStateOf(false) }
     var showNowPlayingSheet by remember { mutableStateOf(false) }
     var showAmbientSheet by remember { mutableStateOf(false) }
+    var showProgressBarsSheet by remember { mutableStateOf(false) }
+    var showGesturesSheet by remember { mutableStateOf(false) }
     var showMultiValueSheet by remember { mutableStateOf(false) }
 
     val backupFolderLauncher = rememberLauncherForActivityResult(
@@ -164,7 +168,7 @@ fun SettingsScreen(
                     val tc = settings.themeConfig
                     SettingsSection(title = "Appearance") {
                         Surface(
-                            shape = segmentedCardShape(0, 7, outerCorner = 24.dp, innerCorner = 8.dp),
+                            shape = segmentedCardShape(0, 9, outerCorner = 24.dp, innerCorner = 8.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -192,7 +196,7 @@ fun SettingsScreen(
                             subtitle = "${tc.glass.style.label} • ${tc.glass.radiusDp.toInt()}dp radius",
                             icon = Icons.Rounded.BlurOn,
                             index = 1,
-                            count = 7,
+                            count = 9,
                             onClick = { showGlassSheet = true },
                             testTag = "settings_glass_row"
                         )
@@ -201,7 +205,7 @@ fun SettingsScreen(
                             subtitle = "${tc.paletteChoice.label} • ${tc.backgroundStyle.label} • ${tc.trackTransition.label}",
                             icon = Icons.Rounded.Palette,
                             index = 2,
-                            count = 7,
+                            count = 9,
                             onClick = { showColorsSheet = true },
                             testTag = "settings_colors_row"
                         )
@@ -210,7 +214,7 @@ fun SettingsScreen(
                             subtitle = "${tc.fontPreset.label} + Cairo Arabic",
                             icon = Icons.Rounded.FontDownload,
                             index = 3,
-                            count = 7,
+                            count = 9,
                             onClick = { showFontsSheet = true },
                             testTag = "settings_fonts_row"
                         )
@@ -219,7 +223,7 @@ fun SettingsScreen(
                             subtitle = "${tc.shapes.preset.label} • 24 shapes · 10 mixed presets",
                             icon = Icons.Rounded.AutoAwesome,
                             index = 4,
-                            count = 7,
+                            count = 9,
                             onClick = { showShapesSheet = true },
                             testTag = "settings_shapes_row"
                         )
@@ -228,9 +232,27 @@ fun SettingsScreen(
                             subtitle = tc.nowPlayingDesign.label,
                             icon = Icons.Rounded.PlayCircle,
                             index = 5,
-                            count = 7,
+                            count = 9,
                             onClick = { showNowPlayingSheet = true },
                             testTag = "settings_np_design_row"
+                        )
+                        SettingsActionRow(
+                            title = "Progress bar styles (${com.example.core.designsystem.ProgressBarStyleId.entries.size})",
+                            subtitle = "${tc.progressBarStyle.label} • Applies to all Now Playing designs",
+                            icon = Icons.Rounded.LinearScale,
+                            index = 6,
+                            count = 9,
+                            onClick = { showProgressBarsSheet = true },
+                            testTag = "settings_progress_bars_row"
+                        )
+                        SettingsActionRow(
+                            title = "Gestures",
+                            subtitle = "Tap: ${tc.gestures.singleTap.label} • Double: ${tc.gestures.doubleTap.label}",
+                            icon = Icons.Rounded.TouchApp,
+                            index = 7,
+                            count = 9,
+                            onClick = { showGesturesSheet = true },
+                            testTag = "settings_gestures_row"
                         )
                         SettingsActionRow(
                             title = "Ambient effects (14)",
@@ -238,8 +260,8 @@ fun SettingsScreen(
                                 "${tc.ambientEffect.label} • ${(tc.ambientDensity * 100).toInt()}% density • ${"%.1f".format(tc.ambientSpeed)}×"
                             } else "Off • Tap to preview & enable",
                             icon = Icons.Rounded.AutoAwesome,
-                            index = 6,
-                            count = 7,
+                            index = 8,
+                            count = 9,
                             onClick = { showAmbientSheet = true },
                             testTag = "settings_ambient_effects_row"
                         )
@@ -572,6 +594,20 @@ fun SettingsScreen(
             onToggleEnabled = onSetParticlesEnabled,
             onUpdate = onUpdateThemeConfig,
             onDismiss = { showAmbientSheet = false }
+        )
+    }
+    if (showProgressBarsSheet) {
+        ProgressBarStylesSheet(
+            current = settings.themeConfig.progressBarStyle,
+            onSelect = { style -> onUpdateThemeConfig { it.copy(progressBarStyle = style) } },
+            onDismiss = { showProgressBarsSheet = false }
+        )
+    }
+    if (showGesturesSheet) {
+        GesturesSettingsSheet(
+            current = settings.themeConfig.gestures,
+            onUpdate = { g -> onUpdateThemeConfig { it.copy(gestures = g) } },
+            onDismiss = { showGesturesSheet = false }
         )
     }
     if (showMultiValueSheet) {

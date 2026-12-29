@@ -68,21 +68,9 @@ object ScanDiffEngine {
             if (blockedByNoMedia) return FilterOutcome.SKIPPED_NOMEDIA
         }
 
-        // 2. Check Inclusive / Exclusive folder mode
-        val excluded = settings.effectiveExcludedFolders()
-        val isExcluded = excluded.any { ex ->
-            val exNorm = normalizePath(ex)
-            exNorm.isNotEmpty() && (folderNorm == exNorm || folderNorm.startsWith("$exNorm/"))
-        }
-        if (isExcluded) return FilterOutcome.SKIPPED_THRESHOLD
-
-        val included = settings.effectiveIncludedFolders()
-        if (included.isNotEmpty()) {
-            val isIncluded = included.any { inc ->
-                val incNorm = normalizePath(inc)
-                incNorm.isNotEmpty() && (folderNorm == incNorm || folderNorm.startsWith("$incNorm/"))
-            }
-            if (!isIncluded) return FilterOutcome.SKIPPED_THRESHOLD
+        // 2. Check Music Source / Inclusive / Exclusive folder mode strictly (empty SELECTED_FOLDERS = 0 songs)
+        if (!settings.isFolderPathAllowed(folderNorm)) {
+            return FilterOutcome.SKIPPED_THRESHOLD
         }
 
         // 3. Hide recordings, voice notes, call recordings, WhatsApp audio, ringtones

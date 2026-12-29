@@ -313,10 +313,13 @@ fun LibraryScreen(
         NavTab.HOME -> 0 to { _: Int -> "" }
     }
 
+    val tokens = com.example.core.designsystem.SonoraTheme.tokens
+    val heavyWeight = com.example.core.designsystem.sonoraHeavyWeight(tokens.themeConfig.fontPreset)
+
     Box(modifier = modifier.fillMaxSize()) {
-        SonoraAmbientParticles(
-            enabled = settings.particlesEnabled,
-            modifier = Modifier.fillMaxSize()
+        com.example.core.designsystem.SonoraTopLeftGlowBackdrop(
+            collapseProgressProvider = { 0f },
+            modifier = Modifier.align(Alignment.TopStart)
         )
 
         Column(
@@ -324,7 +327,7 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier)
         ) {
-            // Header row with 32sp bold title and universal Sort Pill
+            // Header row with ~40sp heavy left-aligned title and universal Sort Pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -335,11 +338,13 @@ fun LibraryScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = activeTab.label,
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = 38.sp,
+                            lineHeight = 42.sp,
+                            fontWeight = heavyWeight,
+                            letterSpacing = (-1.0).sp
                         ),
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = tokens.headerTitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

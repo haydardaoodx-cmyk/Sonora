@@ -165,9 +165,24 @@ data class NowPlayingCallbacks(
     val onOpenAlbum: (String) -> Unit
 )
 
+data class NowPlayingStageContext(
+    val controlsEnabled: Boolean = true,
+    val bookmarkFractions: List<Float> = emptyList(),
+    val flipMode: CoverFlipMode = CoverFlipMode.NONE,
+    val lyricSnippet: String? = null,
+    val genre: String = "",
+    val heartBurstCounter: Int = 0,
+    val rippleCounter: Int = 0,
+    val onArtAction: (com.example.core.designsystem.AlbumArtGestureAction) -> Unit = {},
+    val onSwipeNext: () -> Unit = {},
+    val onSwipePrev: () -> Unit = {}
+)
+
+val LocalNowPlayingStageContext = androidx.compose.runtime.staticCompositionLocalOf { NowPlayingStageContext() }
+
 /**
  * Renders one of the 10 genuinely distinct Now Playing layouts while keeping EVERY
- * playback, design-picker, mood/tag/note, and library feature reachable on all 10 designs.
+ * playback, design-picker, mood/tag/note, progress bar, gesture, and library feature reachable on all 10 designs.
  */
 @Composable
 fun NowPlayingDesignStage(
@@ -181,17 +196,30 @@ fun NowPlayingDesignStage(
     metaPreview: NowPlayingMetaPreview = NowPlayingMetaPreview(),
     hasLyrics: Boolean = false
 ) {
-    when (design) {
-        NowPlayingDesignId.EXPRESSIVE -> ExpressiveDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
-        NowPlayingDesignId.MINIMAL -> MinimalDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
-        NowPlayingDesignId.FULL_COVER -> FullCoverDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
-        NowPlayingDesignId.VINYL_TURNTABLE -> VinylDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
-        NowPlayingDesignId.CASSETTE -> CassetteDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
-        NowPlayingDesignId.CARD_STACK -> CardStackDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
-        NowPlayingDesignId.BIG_TYPOGRAPHY -> BigTypographyDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
-        NowPlayingDesignId.LYRICS_FIRST -> LyricsFirstDesign(playback, currentItem, lyricSnippet, metaPreview, hasLyrics, cb, modifier)
-        NowPlayingDesignId.GESTURE_ONLY -> GestureOnlyDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
-        NowPlayingDesignId.SPLIT_CONTROLS -> SplitControlsDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, modifier)
+    val tokens = SonoraTheme.tokens
+    val isDark = tokens.isDark
+    val stageTint = remember(tokens.accentSeedColor, isDark, design) {
+        if (design == NowPlayingDesignId.EXPRESSIVE || design == NowPlayingDesignId.FULL_COVER) {
+            Color.Transparent
+        } else if (isDark) {
+            com.example.core.designsystem.SonoraColorEngine.toneColor(tokens.accentSeedColor, tone = 8f, chromaScale = 0.36f).copy(alpha = 0.36f)
+        } else {
+            com.example.core.designsystem.SonoraColorEngine.toneColor(tokens.accentSeedColor, tone = 95f, chromaScale = 0.28f).copy(alpha = 0.34f)
+        }
+    }
+    Box(modifier = modifier.fillMaxSize().background(stageTint)) {
+        when (design) {
+            NowPlayingDesignId.EXPRESSIVE -> ExpressiveDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+            NowPlayingDesignId.MINIMAL -> MinimalDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+            NowPlayingDesignId.FULL_COVER -> FullCoverDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+            NowPlayingDesignId.VINYL_TURNTABLE -> VinylDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+            NowPlayingDesignId.CASSETTE -> CassetteDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+            NowPlayingDesignId.CARD_STACK -> CardStackDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+            NowPlayingDesignId.BIG_TYPOGRAPHY -> BigTypographyDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+            NowPlayingDesignId.LYRICS_FIRST -> LyricsFirstDesign(playback, currentItem, lyricSnippet, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+            NowPlayingDesignId.GESTURE_ONLY -> GestureOnlyDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+            NowPlayingDesignId.SPLIT_CONTROLS -> SplitControlsDesign(playback, currentItem, forwardDirection, metaPreview, hasLyrics, cb, Modifier.fillMaxSize())
+        }
     }
 }
 
@@ -242,7 +270,11 @@ private fun TopHeader(
 private fun SongMetaPreviewStrip(
     meta: NowPlayingMetaPreview,
     onEdit: () -> Unit,
-    onColor: Color = MaterialTheme.colorScheme.onSurface,
+    onColor: Color = com.example.core.designsystem.SonoraColorEngine.nowPlayingTextColor(
+        SonoraTheme.tokens.accentSeedColor,
+        MaterialTheme.colorScheme.background,
+        SonoraTheme.tokens.isDark
+    ),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
     modifier: Modifier = Modifier
 ) {
@@ -334,8 +366,16 @@ private fun TappableTitleArtist(
     item: QueueItem,
     cb: NowPlayingCallbacks,
     textAlign: TextAlign = TextAlign.Center,
-    color: Color = MaterialTheme.colorScheme.onSurface,
-    artistColor: Color = MaterialTheme.colorScheme.primary
+    color: Color = com.example.core.designsystem.SonoraColorEngine.nowPlayingTextColor(
+        SonoraTheme.tokens.accentSeedColor,
+        MaterialTheme.colorScheme.background,
+        SonoraTheme.tokens.isDark
+    ),
+    artistColor: Color = com.example.core.designsystem.SonoraColorEngine.nowPlayingMutedTextColor(
+        SonoraTheme.tokens.accentSeedColor,
+        MaterialTheme.colorScheme.background,
+        SonoraTheme.tokens.isDark
+    )
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -384,23 +424,29 @@ private fun SeekBarBlock(
     onSeekTo: (Long) -> Unit,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     activeColor: Color = MaterialTheme.colorScheme.primary,
-    inactiveColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+    inactiveColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
     modifier: Modifier = Modifier
 ) {
+    val stageCtx = LocalNowPlayingStageContext.current
     var seeking by remember { mutableStateOf(false) }
     var frac by remember { mutableFloatStateOf(0f) }
     val dur = playback.durationMs.coerceAtLeast(1L)
     val value = if (seeking) frac else (playback.positionMs.toFloat() / dur).coerceIn(0f, 1f)
+    val loopStart = playback.loopStartMs?.let { (it.toFloat() / dur).coerceIn(0f, 1f) }
+    val loopEnd = playback.loopEndMs?.let { (it.toFloat() / dur).coerceIn(0f, 1f) }
     Column(modifier = modifier.fillMaxWidth()) {
-        Slider(
+        SonoraProgressBar(
             value = value,
             onValueChange = { seeking = true; frac = it },
             onValueChangeFinished = { onSeekTo((frac * dur).toLong()); seeking = false },
-            colors = SliderDefaults.colors(
-                thumbColor = activeColor,
-                activeTrackColor = activeColor,
-                inactiveTrackColor = inactiveColor
-            )
+            activeColor = activeColor,
+            inactiveColor = inactiveColor,
+            thumbColor = activeColor,
+            isPlaying = playback.playWhenReady,
+            enabled = stageCtx.controlsEnabled,
+            bookmarkFractions = stageCtx.bookmarkFractions,
+            loopStartFraction = loopStart,
+            loopEndFraction = loopEnd
         )
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatDuration(if (seeking) (frac * dur).toLong() else playback.positionMs), style = MaterialTheme.typography.bodySmall.copy(fontFamily = SonoraMonoFont), color = tint)
@@ -462,10 +508,12 @@ private fun TransportControls(
 
         val playInter = remember { MutableInteractionSource() }
         val pressed by playInter.collectIsPressedAsState()
-        val playCorner by animateDpAsState(if (pressed) 18.dp else if (playback.isPlaying) 24.dp else 36.dp, motion.expressiveSpring(), label = "play_corner")
+        val showPause = playback.playWhenReady
+        val playCorner by animateDpAsState(if (pressed) 18.dp else if (showPause) 24.dp else 36.dp, motion.expressiveSpring(), label = "play_corner")
         Surface(
             shape = if (widePlayPill) RoundedCornerShape(playCorner) else playShape,
             color = MaterialTheme.colorScheme.primary,
+            enabled = LocalNowPlayingStageContext.current.controlsEnabled,
             onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); cb.onTogglePlayPause() },
             interactionSource = playInter,
             modifier = (if (widePlayPill) Modifier.height(68.dp).weight(1f) else Modifier.size(76.dp))
@@ -474,13 +522,13 @@ private fun TransportControls(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
                 Icon(
-                    if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                    if (showPause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (showPause) "Pause" else "Play",
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(34.dp)
                 )
                 if (widePlayPill) {
-                    Text(if (playback.isPlaying) "Pause" else "Play", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onPrimary)
+                    Text(if (showPause) "Pause" else "Play", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
         }
@@ -587,24 +635,46 @@ private fun ArtStage(
     shape: Shape? = null
 ) {
     val shapes = SonoraTheme.tokens.themeConfig.shapes
+    val stageCtx = LocalNowPlayingStageContext.current
     val resolvedShape = shape ?: remember(shapes) { shapes.nowPlayingArtShape() }
-    SonoraTrackTransition(
-        targetKey = "${currentItem.instanceId}_${currentItem.trackId}",
-        targetItem = currentItem,
-        transitionId = SonoraTheme.tokens.themeConfig.trackTransition,
-        forwardDirection = forwardDirection,
-        frameShape = resolvedShape
-    ) { artItem ->
-        SonoraArtwork(
-            contentUri = artItem.contentUri,
-            filePath = artItem.filePath,
-            albumId = artItem.albumId,
-            contentDescription = artItem.title,
-            shape = resolvedShape,
-            iconSize = 72.dp,
-            maxDecodePx = 720,
-            modifier = Modifier.size(sizeDp.dp)
-        )
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+
+    GestureAwareArtworkBox(
+        item = currentItem,
+        shape = resolvedShape,
+        flipMode = stageCtx.flipMode,
+        lyricSnippet = stageCtx.lyricSnippet,
+        genre = stageCtx.genre,
+        controlsEnabled = stageCtx.controlsEnabled,
+        onAction = stageCtx.onArtAction,
+        onHorizontalDragOffsetChange = { dragOffsetPx = it },
+        onSwipeCommitNext = stageCtx.onSwipeNext,
+        onSwipeCommitPrev = stageCtx.onSwipePrev,
+        heartBurstCounter = stageCtx.heartBurstCounter,
+        rippleCounter = stageCtx.rippleCounter,
+        modifier = Modifier.size(sizeDp.dp)
+    ) {
+        SonoraTrackTransition(
+            targetKey = "${currentItem.instanceId}_${currentItem.trackId}",
+            targetItem = currentItem,
+            transitionId = SonoraTheme.tokens.themeConfig.trackTransition,
+            forwardDirection = forwardDirection,
+            dragOffsetProvider = { dragOffsetPx }
+        ) { artItem ->
+            SonoraArtwork(
+                contentUri = artItem.contentUri,
+                filePath = artItem.filePath,
+                albumId = artItem.albumId,
+                contentDescription = artItem.title,
+                songId = artItem.trackId,
+                lastModifiedMs = artItem.lastModifiedMs,
+                skipThumbnailCache = true,
+                shape = resolvedShape,
+                iconSize = 72.dp,
+                maxDecodePx = 720,
+                modifier = Modifier.size(sizeDp.dp)
+            )
+        }
     }
 }
 
@@ -637,40 +707,42 @@ private fun ExpressiveDesign(
     val shapes = config.shapes
     val motion = SonoraTheme.tokens.motion
 
-    // Vivid, brighter HSV artwork-tinted background driven by user sliders (saturation, brightness, strength).
-    val deepBg = remember(
-        cs.primary,
-        config.expressiveBgSaturation,
-        config.expressiveBgBrightness,
-        config.expressiveBgStrength
-    ) {
-        val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(cs.primary.toArgb(), hsv)
-        val sat = (hsv[1].coerceAtLeast(0.35f) * 0.45f + config.expressiveBgSaturation * 0.65f).coerceIn(0.18f, 0.96f)
-        val valB = config.expressiveBgBrightness.coerceIn(0.22f, 0.88f)
-        val vivid = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], sat, valB)))
-        val neutral = Color(0xFF14181F)
-        val strength = config.expressiveBgStrength.coerceIn(0.2f, 1f)
-        Color(
-            red = neutral.red + (vivid.red - neutral.red) * strength,
-            green = neutral.green + (vivid.green - neutral.green) * strength,
-            blue = neutral.blue + (vivid.blue - neutral.blue) * strength,
-            alpha = 1f
-        )
+    val isDark = SonoraTheme.tokens.isDark
+    val stageCtx = LocalNowPlayingStageContext.current
+    val accentSeed = SonoraTheme.tokens.accentSeedColor
+
+    // #6: Darker derived background in dark mode, lighter derived background in light mode
+    // with very light / very darkened accent-derived text guaranteed >= 4.5:1 WCAG contrast.
+    val deepBg = remember(accentSeed, isDark, config.expressiveBgSaturation, config.expressiveBgBrightness, config.expressiveBgStrength) {
+        if (isDark) {
+            val darkTone = (config.expressiveBgBrightness * 36f).coerceIn(12f, 34f)
+            com.example.core.designsystem.SonoraColorEngine.toneColor(
+                accentSeed,
+                tone = darkTone,
+                chromaScale = (0.45f + config.expressiveBgSaturation * 0.45f).coerceIn(0.3f, 0.95f)
+            )
+        } else {
+            val lightTone = (76f + config.expressiveBgBrightness * 18f).coerceIn(82f, 95f)
+            com.example.core.designsystem.SonoraColorEngine.toneColor(
+                accentSeed,
+                tone = lightTone,
+                chromaScale = (0.30f + config.expressiveBgSaturation * 0.35f).coerceIn(0.2f, 0.72f)
+            )
+        }
     }
-    val bottomBg = remember(deepBg) {
-        Color(
-            red = (deepBg.red * 0.80f).coerceIn(0f, 1f),
-            green = (deepBg.green * 0.84f).coerceIn(0f, 1f),
-            blue = (deepBg.blue * 0.88f).coerceIn(0f, 1f),
-            alpha = 1f
-        )
+    val bottomBg = remember(deepBg, isDark) {
+        if (isDark) com.example.core.designsystem.SonoraColorEngine.toneColor(deepBg, 9f, 0.42f)
+        else com.example.core.designsystem.SonoraColorEngine.toneColor(deepBg, 84f, 0.36f)
     }
-    val onBg = Color.White
-    val onBgMuted = Color.White.copy(alpha = 0.84f)
-    val softChipBg = Color.White.copy(alpha = 0.19f)
-    val activePillBg = Color.White.copy(alpha = 0.97f)
-    val onActivePill = deepBg
+    val onBg = remember(accentSeed, deepBg, isDark) {
+        com.example.core.designsystem.SonoraColorEngine.nowPlayingTextColor(accentSeed, deepBg, isDark)
+    }
+    val onBgMuted = remember(accentSeed, deepBg, isDark) {
+        com.example.core.designsystem.SonoraColorEngine.nowPlayingMutedTextColor(accentSeed, deepBg, isDark)
+    }
+    val softChipBg = if (isDark) Color.White.copy(alpha = 0.16f) else onBg.copy(alpha = 0.10f)
+    val activePillBg = if (isDark) onBg.copy(alpha = 0.96f) else onBg
+    val onActivePill = if (isDark) deepBg else deepBg
 
     val artShape: Shape = remember(shapes) {
         if (shapes.preset == ShapePresetId.RETRO_POP && shapes.nowPlayingArt == ShapeChoice.COOKIE) {
@@ -687,12 +759,13 @@ private fun ExpressiveDesign(
         }
     }
 
+    // Use subtle tint overlay so the selected Now Playing animated background shines through!
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(deepBg, bottomBg)
+                    colors = listOf(deepBg.copy(alpha = 0.46f), bottomBg.copy(alpha = 0.58f))
                 )
             )
     ) {
@@ -856,14 +929,16 @@ private fun ExpressiveDesign(
             ) {
                 val playInter = remember { MutableInteractionSource() }
                 val pressed by playInter.collectIsPressedAsState()
+                val showPause = playback.playWhenReady
                 val playCorner by animateDpAsState(
-                    if (pressed) 20.dp else if (playback.isPlaying) 28.dp else 38.dp,
+                    if (pressed) 20.dp else if (showPause) 28.dp else 38.dp,
                     motion.expressiveSpring(),
                     label = "exp_play_corner"
                 )
                 Surface(
                     shape = RoundedCornerShape(playCorner),
                     color = activePillBg,
+                    enabled = stageCtx.controlsEnabled,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         cb.onTogglePlayPause()
@@ -880,13 +955,13 @@ private fun ExpressiveDesign(
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
                     ) {
                         Icon(
-                            imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                            imageVector = if (showPause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (showPause) "Pause" else "Play",
                             tint = onActivePill,
                             modifier = Modifier.size(32.dp)
                         )
                         Text(
-                            text = if (playback.isPlaying) "Pause" else "Play",
+                            text = if (showPause) "Pause" else "Play",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                             color = onActivePill
                         )
@@ -955,7 +1030,7 @@ private fun ExpressiveDesign(
                     onSeekTo = cb.onSeekTo,
                     tint = onBgMuted,
                     activeColor = onBg,
-                    inactiveColor = Color.White.copy(alpha = 0.28f),
+                    inactiveColor = onBg.copy(alpha = 0.22f),
                     modifier = Modifier.weight(1f)
                 )
             }

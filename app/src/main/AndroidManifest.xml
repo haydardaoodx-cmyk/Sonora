@@ -13,6 +13,10 @@
         tools:ignore="ScopedStorage" />
     <!-- Optional notification permission for background scan progress & media controls -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Requested only on-demand when the user chooses "Set as ringtone" -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Foreground service permissions for background scanning & media playback -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />

@@ -23,6 +23,10 @@ class SonoraDspAudioProcessor : BaseAudioProcessor() {
     private var waveScratch = FloatArray(64)
     private var lastPublishMs = 0L
 
+    private var lpBassState = 0f
+    private var smoothRms = 0f
+    private var smoothBass = 0f
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount != 2) {
             return AudioProcessor.AudioFormat.NOT_SET
@@ -59,6 +63,29 @@ class SonoraDspAudioProcessor : BaseAudioProcessor() {
             if (djAmount > 0.01f) {
                 core.applyTransitionFilterInPlace(floatWork, frameCount, djAmount)
             }
+        }
+
+        // Lock-free RMS & low-pass bass metering for reactive Now Playing backgrounds (zero mic permission)
+        if (SonoraAudioMeter.backgroundActive && frameCount > 0) {
+            var sumSq = 0f
+            var bassSq = 0f
+            val alpha = 0.045f // ~150-200 Hz one-pole low-pass approximation at 44.1-48 kHz
+            var lp = lpBassState
+            for (f in 0 until frameCount) {
+                val mono = 0.5f * (floatWork[f * 2] + floatWork[f * 2 + 1])
+                sumSq += mono * mono
+                lp += alpha * (mono - lp)
+                bassSq += lp * lp
+            }
+            lpBassState = lp
+            val rms = kotlin.math.sqrt((sumSq / frameCount).toDouble()).toFloat().coerceIn(0f, 1f)
+            val bass = kotlin.math.sqrt((bassSq / frameCount).toDouble()).toFloat().coerceIn(0f, 1f)
+            val normRms = (rms * 3.1f).coerceIn(0f, 1f)
+            val normBass = (bass * 4.2f).coerceIn(0f, 1f)
+            smoothRms += (if (normRms > smoothRms) 0.35f else 0.12f) * (normRms - smoothRms)
+            smoothBass += (if (normBass > smoothBass) 0.40f else 0.10f) * (normBass - smoothBass)
+            SonoraAudioMeter.rmsLevel = smoothRms
+            SonoraAudioMeter.bassLevel = smoothBass
         }
 
         // Feed live FFT & waveform only when a visualizer is actively visible (zero battery drain off-screen)
@@ -98,6 +125,7 @@ class SonoraDspAudioProcessor : BaseAudioProcessor() {
         core.reset()
         fftRing.fill(0f)
         fftPos = 0
+        lpBassState = 0f
     }
 
     override fun onReset() {
@@ -105,6 +133,26 @@ class SonoraDspAudioProcessor : BaseAudioProcessor() {
         fftRing.fill(0f)
         fftPos = 0
         floatWork = FloatArray(0)
+        lpBassState = 0f
+        smoothRms = 0f
+        smoothBass = 0f
+        SonoraAudioMeter.rmsLevel = 0f
+        SonoraAudioMeter.bassLevel = 0f
         SonoraDspRuntime.clearTelemetry()
     }
+}
+
+/**
+ * Lock-free audio energy meter fed directly from Media3 PCM buffers inside [SonoraDspAudioProcessor].
+ * Zero microphone permissions required; automatically idle when no reactive background is active.
+ */
+object SonoraAudioMeter {
+    @Volatile
+    var backgroundActive: Boolean = false
+
+    @Volatile
+    var rmsLevel: Float = 0f
+
+    @Volatile
+    var bassLevel: Float = 0f
 }

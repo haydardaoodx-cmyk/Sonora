@@ -124,6 +124,7 @@ dependencies {
   implementation(libs.kyant.backdrop)
   implementation(libs.skydoves.cloudy)
   implementation(libs.kyant.taglib)
+  implementation(libs.compose.mesh.gradient)
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)

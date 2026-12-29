@@ -106,10 +106,16 @@ fun HomeScreen(
         }
     }
 
+    val glowCollapseProvider: () -> Float = {
+        val raw = if (listState.firstVisibleItemIndex > 0) 1f
+        else (listState.firstVisibleItemScrollOffset / 240f).coerceIn(0f, 1f)
+        raw
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
-        SonoraAmbientParticles(
-            enabled = settings.particlesEnabled,
-            modifier = Modifier.fillMaxSize()
+        com.example.core.designsystem.SonoraTopLeftGlowBackdrop(
+            collapseProgressProvider = glowCollapseProvider,
+            modifier = Modifier.align(Alignment.TopStart)
         )
 
         LazyColumn(

@@ -351,22 +351,110 @@ enum class NowPlayingDesignId(
     }
 }
 
-enum class BackgroundStyleId(val id: String, val label: String) {
-    DEFAULT("default", "Default"),
-    MESH_GRADIENT("mesh_gradient", "Flowing mesh"),
-    AURORA("aurora", "Aurora"),
-    LIQUID_WAVES("liquid_waves", "Liquid waves"),
-    SYNTHWAVE_HORIZON("synthwave_horizon", "Synthwave horizon"),
-    FIREWORKS("fireworks", "Fireworks"),
-    SPECTRUM_RINGS("spectrum_rings", "Spectrum rings"),
-    CONSTELLATION("constellation", "Constellation"),
-    BOKEH("bokeh", "Bokeh"),
-    INK_SWIRL("ink_swirl", "Ink swirl"),
-    BLURRED_ART("blurred_art", "Moving artwork");
+enum class ProgressBarStyleId(
+    val id: String,
+    val label: String,
+    val subtitle: String
+) {
+    WAVY_PILL("wavy_pill", "Expressive wave", "Animated undulating wave track"),
+    THICK_CAPSULE("thick_capsule", "Thick capsule", "Chunky rounded bar with crisp handle"),
+    MINIMAL_LINE("minimal_line", "Minimal line", "Clean hairline track with glowing dot"),
+    DASHED_BEATS("dashed_beats", "Dashed beats", "Evenly spaced rhythmic segments"),
+    SQUIGGLE_GLOW("squiggle_glow", "Glowing ribbon", "Soft glowing waveform ribbon"),
+    EQUALIZER_BARS("equalizer_bars", "Equalizer bars", "Rising rhythm bars across track"),
+    STEPPED_BLOCKS("stepped_blocks", "Stepped blocks", "Bold geometric brick blocks"),
+    DIAMOND_SCATTER("diamond_scatter", "Diamond track", "Faceted diamond thumb & guide"),
+    GRADIENT_RIBBON("gradient_ribbon", "Oklab ribbon", "Smooth tonal gradient capsule"),
+    DUAL_MIRROR("dual_mirror", "Mirror pulse", "Symmetric dual-sided sound bars"),
+    TAPE_REEL("tape_reel", "Cassette tape", "Sprocket line with tape-head needle"),
+    TICK_RULER("tick_ruler", "Studio ruler", "Precision tick marks & needle");
 
     companion object {
-        fun fromId(id: String?): BackgroundStyleId =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DEFAULT
+        fun fromId(id: String?): ProgressBarStyleId =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: THICK_CAPSULE
+    }
+}
+
+enum class AlbumArtGestureAction(
+    val id: String,
+    val label: String,
+    val subtitle: String
+) {
+    OPTIONS_MENU("options_menu", "Options menu", "Playlists, queue, tags, share, ringtone"),
+    SONG_STATS("song_stats", "Song stats", "Plays, skips, listening time, dates"),
+    ADD_TO_PLAYLIST("add_to_playlist", "Add to playlist", "Pick a playlist or create new"),
+    FAVORITE("favorite", "Favorite", "Toggle favorite with heart burst"),
+    PLAY_PAUSE("play_pause", "Play / Pause", "Toggle playback with ripple"),
+    LYRICS("lyrics", "Lyrics", "Flip cover 3D to synced lyrics"),
+    NOTES_AND_MOOD("notes_and_mood", "Song notes & mood", "Edit moods, tags & note"),
+    FLIP_INFO_CARD("flip_info_card", "Flip card", "Format, bitrate, sample rate, year, genre"),
+    BOOKMARK_MOMENT("bookmark_moment", "Bookmark moment", "Drop a seek-bar bookmark dot"),
+    AB_REPEAT("ab_repeat", "A-B repeat", "Set A, set B, or clear loop"),
+    SLEEP_AFTER_SONG("sleep_after_song", "Sleep after this song", "Pause when this track ends"),
+    FULLSCREEN_ARTWORK("fullscreen_artwork", "Full-screen artwork", "Open cover with pinch to zoom"),
+    DO_NOTHING("do_nothing", "Do nothing", "Disable this gesture");
+
+    companion object {
+        fun fromId(id: String?): AlbumArtGestureAction =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DO_NOTHING
+    }
+}
+
+@Immutable
+data class GestureConfig(
+    val singleTap: AlbumArtGestureAction = AlbumArtGestureAction.PLAY_PAUSE,
+    val doubleTap: AlbumArtGestureAction = AlbumArtGestureAction.FAVORITE,
+    val longPress: AlbumArtGestureAction = AlbumArtGestureAction.OPTIONS_MENU
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("singleTap", singleTap.id)
+        put("doubleTap", doubleTap.id)
+        put("longPress", longPress.id)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject?): GestureConfig {
+            if (obj == null) return GestureConfig()
+            return GestureConfig(
+                singleTap = AlbumArtGestureAction.fromId(obj.optString("singleTap", AlbumArtGestureAction.PLAY_PAUSE.id)),
+                doubleTap = AlbumArtGestureAction.fromId(obj.optString("doubleTap", AlbumArtGestureAction.FAVORITE.id)),
+                longPress = AlbumArtGestureAction.fromId(obj.optString("longPress", AlbumArtGestureAction.OPTIONS_MENU.id))
+            )
+        }
+    }
+}
+
+enum class BackgroundStyleId(
+    val id: String,
+    val label: String,
+    val subtitle: String = ""
+) {
+    ARTWORK_GLOW("artwork_glow", "Artwork glow", "Soft drifting palette blobs over deep base"),
+    BLURRED_ARTWORK("blurred_artwork", "Blurred artwork", "Heavily blurred cover with slow zoom"),
+    SOLID_TONAL("solid_tonal", "Solid tonal", "Clean flat color derived from artwork"),
+    FLUID_MESH("fluid_mesh", "Fluid mesh", "Flowing 3×3 multi-color mesh gradient"),
+    AURORA("aurora", "Aurora", "Wavy light ribbons over near-black sky"),
+    LIQUID_ARTWORK("liquid_artwork", "Liquid artwork", "Swirled warped artwork shader"),
+    FROSTED_GLASS("frosted_glass", "Frosted glass", "Floating shapes behind frosted glass pane"),
+    BOKEH_LIGHTS("bokeh_lights", "Bokeh lights", "Three depth layers of soft light orbs"),
+    PARTICLE_DUST("particle_dust", "Particle dust", "Glowing specks reacting to loud parts"),
+    AUDIO_WAVES("audio_waves", "Audio waves", "Layered waves swelling with bass"),
+    SPOTLIGHT("spotlight", "Spotlight", "Warm overhead cone with soft reflection"),
+    TILT_PARALLAX("tilt_parallax", "Tilt parallax", "Multi-layer cover depth via tilt sensor"),
+    GRAIN_GRADIENT("grain_gradient", "Grain gradient", "Matte color fields with fine film grain");
+
+    companion object {
+        fun fromId(id: String?): BackgroundStyleId = when (id?.lowercase()) {
+            "default" -> ARTWORK_GLOW
+            "mesh_gradient" -> FLUID_MESH
+            "blurred_art" -> BLURRED_ARTWORK
+            "liquid_waves", "ink_swirl" -> LIQUID_ARTWORK
+            "bokeh" -> BOKEH_LIGHTS
+            "fireworks", "constellation" -> PARTICLE_DUST
+            "spectrum_rings" -> AUDIO_WAVES
+            "synthwave_horizon" -> GRAIN_GRADIENT
+            else -> entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: ARTWORK_GLOW
+        }
     }
 }
 
@@ -442,9 +530,11 @@ data class ThemeConfig(
     val fontPreset: FontPresetId = FontPresetId.ROUNDED_BOLD,
     val shapes: ElementShapeConfig = ElementShapeConfig(),
     val nowPlayingDesign: NowPlayingDesignId = NowPlayingDesignId.EXPRESSIVE,
-    val backgroundStyle: BackgroundStyleId = BackgroundStyleId.MESH_GRADIENT,
+    val backgroundStyle: BackgroundStyleId = BackgroundStyleId.ARTWORK_GLOW,
     val backgroundIntensity: Float = 0.72f,
     val backgroundSpeed: Float = 0.55f,
+    val progressBarStyle: ProgressBarStyleId = ProgressBarStyleId.THICK_CAPSULE,
+    val gestures: GestureConfig = GestureConfig(),
     val trackTransition: TrackTransitionId = TrackTransitionId.SLIDE,
     val ambientEffect: AmbientEffectId = AmbientEffectId.PARTICLES,
     val activeAmbientEffects: List<AmbientEffectId> = listOf(AmbientEffectId.PARTICLES),
@@ -468,6 +558,8 @@ data class ThemeConfig(
         put("backgroundStyle", backgroundStyle.id)
         put("backgroundIntensity", backgroundIntensity.toDouble())
         put("backgroundSpeed", backgroundSpeed.toDouble())
+        put("progressBarStyle", progressBarStyle.id)
+        put("gestures", gestures.toJson())
         put("trackTransition", trackTransition.id)
         put("ambientEffect", effectiveAmbientEffects.first().id)
         put("activeAmbientEffects", org.json.JSONArray(effectiveAmbientEffects.map { it.id }))
@@ -499,9 +591,11 @@ data class ThemeConfig(
                 fontPreset = FontPresetId.fromId(obj.optString("fontPreset", FontPresetId.ROUNDED_BOLD.id)),
                 shapes = ElementShapeConfig.fromJson(obj.optJSONObject("shapes")),
                 nowPlayingDesign = NowPlayingDesignId.fromId(obj.optString("nowPlayingDesign", NowPlayingDesignId.EXPRESSIVE.id)),
-                backgroundStyle = BackgroundStyleId.fromId(obj.optString("backgroundStyle", BackgroundStyleId.MESH_GRADIENT.id)),
+                backgroundStyle = BackgroundStyleId.fromId(obj.optString("backgroundStyle", BackgroundStyleId.ARTWORK_GLOW.id)),
                 backgroundIntensity = obj.optDouble("backgroundIntensity", 0.72).toFloat().coerceIn(0f, 1f),
                 backgroundSpeed = obj.optDouble("backgroundSpeed", 0.55).toFloat().coerceIn(0.1f, 2f),
+                progressBarStyle = ProgressBarStyleId.fromId(obj.optString("progressBarStyle", ProgressBarStyleId.THICK_CAPSULE.id)),
+                gestures = GestureConfig.fromJson(obj.optJSONObject("gestures")),
                 trackTransition = TrackTransitionId.fromId(obj.optString("trackTransition", TrackTransitionId.SLIDE.id)),
                 ambientEffect = multi.firstOrNull() ?: single,
                 activeAmbientEffects = multi,
@@ -522,5 +616,9 @@ data class SonoraVisualTokens(
     val themeConfig: ThemeConfig = ThemeConfig(),
     val isDark: Boolean = false,
     val canBlur: Boolean = false,
-    val apiLevel: Int = 24
+    val apiLevel: Int = 24,
+    val accentSeedColor: Color = SonoraCalmBlueSeed,
+    val flatBackgroundColor: Color = Color(0xFFF3F4F8),
+    val headerGlowColor: Color = Color(0xFFDDE3FF),
+    val headerTitleColor: Color = Color(0xFF1B2447)
 )

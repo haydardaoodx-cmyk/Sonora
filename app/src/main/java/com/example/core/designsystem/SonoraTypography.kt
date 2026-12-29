@@ -56,6 +56,19 @@ fun sonoraPreviewBodyFont(preset: FontPresetId): FontFamily =
 fun sonoraArabicFallbackFont(): FontFamily = cairoArabicFont()
 
 /**
+ * Heavy heading weight (800-900) for main page titles, tab names, and playlist names.
+ * Note: bundled static TTFs are registered honestly as Normal so Skia renders true heavy strokes;
+ * rounded/display presets use Black (900) and refined presets use ExtraBold (800).
+ */
+fun sonoraHeavyWeight(preset: FontPresetId): FontWeight = when (preset) {
+    FontPresetId.ROUNDED_BOLD,
+    FontPresetId.UNBOUNDED_MANROPE,
+    FontPresetId.SYNE_INTER,
+    FontPresetId.BRICOLAGE_DM_SANS -> FontWeight.Black
+    else -> FontWeight.ExtraBold
+}
+
+/**
  * Builds the full Material 3 typography scale for any of the 11 bundled font collections.
  * Static TTFs are declared as Normal so Bold / ExtraBold styles render with genuine bold weight.
  */

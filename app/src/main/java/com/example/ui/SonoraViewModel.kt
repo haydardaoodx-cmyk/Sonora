@@ -103,6 +103,7 @@ class SonoraViewModel @Inject constructor(
     val playbackState: StateFlow<PlaybackUiState> = playerController.state
 
     val albumArtAccent: StateFlow<Color?> = playerController.artworkAccent
+    val artworkPalette: StateFlow<com.example.core.designsystem.SonoraArtworkPalette?> = playerController.artworkPalette
 
     private val _backupStatusMessage = MutableStateFlow<String?>(null)
     val backupStatusMessage: StateFlow<String?> = _backupStatusMessage.asStateFlow()
@@ -497,25 +498,49 @@ class SonoraViewModel @Inject constructor(
         }
     }
 
-    // Folder mode & library filters (Phase 8)
+    // Music source & folder mode (#5)
+    fun setMusicSourceMode(mode: com.example.core.library.data.prefs.MusicSourceMode) {
+        viewModelScope.launch {
+            settingsRepo.updateScanSettings { current ->
+                val nextFolderMode = if (mode == com.example.core.library.data.prefs.MusicSourceMode.SELECTED_FOLDERS) {
+                    FolderFilterMode.INCLUSIVE
+                } else {
+                    FolderFilterMode.EXCLUSIVE
+                }
+                val updated = current.copy(musicSourceMode = mode, folderMode = nextFolderMode)
+                playerController.filterQueueByAllowedPaths { path -> updated.isFolderPathAllowed(path) }
+                updated
+            }
+            triggerScan()
+        }
+    }
+
     fun setFolderMode(mode: FolderFilterMode) {
         viewModelScope.launch {
-            settingsRepo.updateScanSettings { it.copy(folderMode = mode) }
+            settingsRepo.updateScanSettings { current ->
+                val updated = current.copy(folderMode = mode)
+                playerController.filterQueueByAllowedPaths { path -> updated.isFolderPathAllowed(path) }
+                updated
+            }
         }
     }
 
     fun toggleSelectedFolder(path: String) {
         viewModelScope.launch {
             settingsRepo.updateScanSettings { current ->
-                val updated = if (path in current.selectedFolders) {
+                val updatedSet = if (path in current.selectedFolders) {
                     current.selectedFolders - path
                 } else {
                     current.selectedFolders + path
                 }
-                current.copy(selectedFolders = updated)
+                val updated = current.copy(selectedFolders = updatedSet)
+                playerController.filterQueueByAllowedPaths { filePath -> updated.isFolderPathAllowed(filePath) }
+                updated
             }
         }
     }
+
+    fun cycleAbLoop(): String = playerController.cycleAbLoopAtCurrentPosition()
 
     fun setHideRecordings(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.updateScanSettings { it.copy(hideRecordings = enabled) } }

@@ -1,6 +1,8 @@
 package com.example.core.designsystem
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -12,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -20,17 +21,19 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import com.materialkolor.PaletteStyle
 import com.materialkolor.material3.rememberDynamicColorScheme
 
@@ -64,51 +67,35 @@ internal fun isPowerSaveModeEnabled(context: Context): Boolean = runCatching {
     context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
 }.getOrDefault(false)
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 /**
- * Layered vibrant ambient gradient derived from the active artwork-driven scheme so
- * NO screen in Sonora ever renders as a flat white or dull plain box.
+ * Kept for compatibility with any caller needing a solid brush matching the new flat main canvas.
  */
 @Composable
 fun sonoraAmbientGradientBrush(): Brush {
-    val cs = MaterialTheme.colorScheme
-    val isDark = SonoraTheme.tokens.isDark
-    return if (isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                cs.primaryContainer.copy(alpha = 0.42f),
-                cs.surfaceContainerLowest,
-                cs.tertiaryContainer.copy(alpha = 0.34f),
-                cs.secondaryContainer.copy(alpha = 0.28f)
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(1100f, 2200f)
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                cs.primaryContainer.copy(alpha = 0.56f),
-                cs.surfaceContainerLow,
-                cs.secondaryContainer.copy(alpha = 0.44f),
-                cs.tertiaryContainer.copy(alpha = 0.38f)
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(1100f, 2200f)
-        )
-    }
+    val flat = SonoraTheme.tokens.flatBackgroundColor
+    return remember(flat) { Brush.verticalGradient(listOf(flat, flat)) }
 }
 
+/**
+ * Flat solid main background derived from the active accent hue at very low saturation:
+ * tone 96 in day mode, tone 10 in night mode.
+ */
 @Composable
 fun Modifier.sonoraAmbientBackground(): Modifier =
-    this
-        .background(MaterialTheme.colorScheme.surface)
-        .background(sonoraAmbientGradientBrush())
+    this.background(SonoraTheme.tokens.flatBackgroundColor)
 
 /**
  * Material 3 Expressive theme for Sonora:
  * - Vibrant / Expressive color schemes generated via MaterialKolor from current album art
+ * - Flat Oklab solid background + tonal top-left header glow tokens with >= 4.5:1 WCAG contrast
  * - Animated transitions between tracks
- * - 10 bundled font collections + Cairo Arabic fallback
- * - Full glass, shapes, backgrounds, Now Playing designs, and track transitions via [LocalSonoraTokens]
+ * - System bar icon contrast synchronized with day/night mode
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -118,6 +105,7 @@ fun SonoraTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val systemDark = isSystemInDarkTheme()
     val isDark = when (themeConfig.themeMode) {
         ThemeMode.SYSTEM -> systemDark
@@ -134,25 +122,29 @@ fun SonoraTheme(
         VibrantPaletteChoice.EXPRESSIVE -> PaletteStyle.Expressive
     }
 
-    val targetScheme: ColorScheme = when {
-        albumArtAccent != null -> rememberDynamicColorScheme(
-            seedColor = albumArtAccent,
-            isDark = isDark,
-            style = paletteStyle
-        )
+    val resolvedSeed: Color = when {
+        albumArtAccent != null && !SonoraColorEngine.isGrayscale(albumArtAccent) -> albumArtAccent
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val base = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            rememberDynamicColorScheme(
-                seedColor = base.primary,
-                isDark = isDark,
-                style = paletteStyle
-            )
+            base.primary
         }
-        else -> rememberDynamicColorScheme(
-            seedColor = SonoraCalmBlueSeed,
-            isDark = isDark,
-            style = paletteStyle
-        )
+        else -> SonoraCalmBlueSeed
+    }
+
+    val targetScheme: ColorScheme = rememberDynamicColorScheme(
+        seedColor = resolvedSeed,
+        isDark = isDark,
+        style = paletteStyle
+    )
+
+    val targetFlatBg = remember(resolvedSeed, isDark) {
+        SonoraColorEngine.mainFlatBackground(resolvedSeed, isDark)
+    }
+    val targetGlow = remember(resolvedSeed, isDark) {
+        SonoraColorEngine.headerGlowColor(resolvedSeed, isDark)
+    }
+    val targetHeaderTitle = remember(resolvedSeed, targetFlatBg, targetGlow, isDark) {
+        SonoraColorEngine.headerTitleColor(resolvedSeed, targetFlatBg, targetGlow, isDark)
     }
 
     val colorAnimSpec = if (systemReduceMotion) tween<Color>(0) else tween<Color>(500)
@@ -168,9 +160,12 @@ fun SonoraTheme(
     val onTertiary by animateColorAsState(targetScheme.onTertiary, colorAnimSpec, label = "onTertiary")
     val tertiaryContainer by animateColorAsState(targetScheme.tertiaryContainer, colorAnimSpec, label = "tertiaryContainer")
     val onTertiaryContainer by animateColorAsState(targetScheme.onTertiaryContainer, colorAnimSpec, label = "onTertiaryContainer")
-    val background by animateColorAsState(targetScheme.background, colorAnimSpec, label = "background")
+    val flatBg by animateColorAsState(targetFlatBg, colorAnimSpec, label = "flatBg")
+    val glowColor by animateColorAsState(targetGlow, colorAnimSpec, label = "headerGlow")
+    val headerTitle by animateColorAsState(targetHeaderTitle, colorAnimSpec, label = "headerTitle")
+    val background by animateColorAsState(targetFlatBg, colorAnimSpec, label = "background")
     val onBackground by animateColorAsState(targetScheme.onBackground, colorAnimSpec, label = "onBackground")
-    val surface by animateColorAsState(targetScheme.surface, colorAnimSpec, label = "surface")
+    val surface by animateColorAsState(targetFlatBg, colorAnimSpec, label = "surface")
     val onSurface by animateColorAsState(targetScheme.onSurface, colorAnimSpec, label = "onSurface")
     val surfaceVariant by animateColorAsState(targetScheme.surfaceVariant, colorAnimSpec, label = "surfaceVariant")
     val onSurfaceVariant by animateColorAsState(targetScheme.onSurfaceVariant, colorAnimSpec, label = "onSurfaceVariant")
@@ -224,6 +219,15 @@ fun SonoraTheme(
         onErrorContainer = onErrorContainer
     )
 
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !isDark
+            controller.isAppearanceLightNavigationBars = !isDark
+        }
+    }
+
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val motionScheme = if (systemReduceMotion) MotionScheme.standard() else MotionScheme.expressive()
     val tokens = SonoraVisualTokens(
@@ -232,7 +236,11 @@ fun SonoraTheme(
         themeConfig = themeConfig.copy(reduceMotion = systemReduceMotion),
         isDark = isDark,
         canBlur = canBlur,
-        apiLevel = Build.VERSION.SDK_INT
+        apiLevel = Build.VERSION.SDK_INT,
+        accentSeedColor = resolvedSeed,
+        flatBackgroundColor = flatBg,
+        headerGlowColor = glowColor,
+        headerTitleColor = headerTitle
     )
 
     CompositionLocalProvider(LocalSonoraTokens provides tokens) {

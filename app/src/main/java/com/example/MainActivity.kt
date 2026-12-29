@@ -67,6 +67,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -180,7 +183,8 @@ class MainActivity : ComponentActivity() {
                                 onSetHideRecordings = viewModel::setHideRecordings,
                                 onSetHideShortClips = viewModel::setHideShortClips,
                                 onStartScan = { viewModel.triggerScan() },
-                                onFinish = { viewModel.completeOnboarding() }
+                                onFinish = { viewModel.completeOnboarding() },
+                                onSetMusicSourceMode = viewModel::setMusicSourceMode
                             )
                         } else {
                             SonoraAppShell(
@@ -304,7 +308,10 @@ fun SonoraAppShell(
     val trackMoods by viewModel.hub.trackMoods.collectAsStateWithLifecycle()
     val personalStates by viewModel.hub.personalStates.collectAsStateWithLifecycle()
     val artistIndex by viewModel.artistIndex.collectAsStateWithLifecycle()
+    val artworkPalette by viewModel.artworkPalette.collectAsStateWithLifecycle()
     val backupStatusMessage by viewModel.backupStatusMessage.collectAsStateWithLifecycle()
+    var playerProgressProvider by remember { mutableStateOf<() -> Float>({ 0f }) }
+    var playerTravelPx by remember { mutableStateOf(1f) }
     val favoriteFps = remember(personalStates) {
         personalStates.filter { it.isFavorite }.mapTo(HashSet()) { it.fingerprint }
     }
@@ -654,7 +661,8 @@ fun SonoraAppShell(
             onSetHideShortClips = viewModel::setHideShortClips,
             onRespectNoMediaChange = viewModel::setRespectNoMedia,
             onMinDurationChange = viewModel::setMinDurationSeconds,
-            onReset = viewModel::resetScanSettings
+            onReset = viewModel::resetScanSettings,
+            onSetMusicSourceMode = viewModel::setMusicSourceMode
         )
 
         AppSubScreen.AUDIO_ENGINE -> AudioEngineScreen(
@@ -986,7 +994,28 @@ fun SonoraAppShell(
                         }
 
                         Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                            mainContent(Modifier.fillMaxSize())
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val p = playerProgressProvider().coerceIn(0f, 1f)
+                                        if (p > 0.001f) {
+                                            translationY = -playerTravelPx * 0.15f * p
+                                            val sc = lerp(1f, 0.95f, p)
+                                            scaleX = sc
+                                            scaleY = sc
+                                        }
+                                    }
+                                    .drawWithContent {
+                                        drawContent()
+                                        val p = playerProgressProvider().coerceIn(0f, 1f)
+                                        if (p > 0.001f) {
+                                            drawRect(Color.Black.copy(alpha = 0.40f * p))
+                                        }
+                                    }
+                            ) {
+                                mainContent(Modifier.fillMaxSize())
+                            }
 
                             if (!useRail) {
                                 SonoraFloatingBottomBar(
@@ -1095,8 +1124,48 @@ fun SonoraAppShell(
                                 onOpenComposer = openComposerSmart,
                                 onOpenMood = { mood -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.MOOD, mood)) },
                                 onSelectNowPlayingDesign = { d -> viewModel.updateThemeConfig { it.copy(nowPlayingDesign = d) } },
-                                hasLyrics = currentHasLyrics
+                                hasLyrics = currentHasLyrics,
+                                artworkPalette = artworkPalette,
+                                onTransitionStateChanged = { provider, travelPx ->
+                                    playerProgressProvider = provider
+                                    playerTravelPx = travelPx
+                                },
+                                onCycleAbLoop = viewModel::cycleAbLoop,
+                                onOpenFolder = { filePath ->
+                                    val folder = filePath.substringBeforeLast('/', missingDelimiterValue = "")
+                                    if (folder.isNotBlank()) {
+                                        playlistStack = emptyList()
+                                        pushEntity(EntityPageTarget(EntityKind.FOLDER, folder))
+                                    }
+                                },
+                                onPlayNextCurrent = { qi ->
+                                    allTracks.firstOrNull { it.id == qi.trackId }?.let(handlePlayNext)
+                                },
+                                onAddToQueueCurrent = { qi ->
+                                    allTracks.firstOrNull { it.id == qi.trackId }?.let(handleAddToQueue)
+                                },
+                                onAddToPlaylistCurrent = { qi ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Open Playlists to add \"${qi.title}\"")
+                                    }
+                                },
+                                onDeleteCurrentTrack = { qi ->
+                                    viewModel.removeQueueItem(playback.currentIndex)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Removed \"${qi.title}\" from queue")
+                                    }
+                                }
                             )
+
+                            // #2: Single non-interactive ambient effect layer drawn ABOVE all other layers
+                            if (settings.particlesEnabled) {
+                                com.example.core.designsystem.SonoraAmbientParticles(
+                                    enabled = true,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .zIndex(300f)
+                                )
+                            }
 
                             Box(
                                 modifier = Modifier
