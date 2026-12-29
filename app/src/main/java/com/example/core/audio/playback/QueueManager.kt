@@ -61,7 +61,8 @@ data class QueueItem(
     val bitrateKbps: Int?,
     val year: Int? = null,
     val dateAddedEpochSec: Long = 0L,
-    val lastModifiedMs: Long = 0L
+    val lastModifiedMs: Long = 0L,
+    val sizeBytes: Long = 0L
 ) {
     fun toEntity(position: Int) = PlaybackQueueItemEntity(
         position = position,
@@ -96,7 +97,7 @@ data class QueueItem(
         trackNumber = null,
         discNumber = null,
         durationMs = durationMs,
-        sizeBytes = 0L,
+        sizeBytes = sizeBytes,
         mimeType = "audio/$formatExtension",
         formatExtension = formatExtension,
         bitrateKbps = bitrateKbps,
@@ -131,7 +132,8 @@ data class QueueItem(
                 bitrateKbps = track.bitrateKbps,
                 year = track.year,
                 dateAddedEpochSec = track.dateAddedEpochSec,
-                lastModifiedMs = track.lastModifiedMs
+                lastModifiedMs = track.lastModifiedMs,
+                sizeBytes = track.sizeBytes
             )
 
         fun fromEntity(entity: PlaybackQueueItemEntity): QueueItem {

@@ -54,4 +54,5 @@ object AppModule {
 @InstallIn(SingletonComponent::class)
 interface WorkerEntryPoint {
     fun libraryRepository(): LibraryRepository
+    fun database(): SonoraDatabase
 }

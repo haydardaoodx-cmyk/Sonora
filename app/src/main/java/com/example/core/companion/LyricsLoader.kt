@@ -59,7 +59,7 @@ object LyricsLoader {
         contentUriString: String,
         filePath: String,
         title: String,
-        safTreeUriString: String,
+        safTreeUriString: String = "",
         preferLrcOverEmbedded: Boolean = true
     ): LyricsBundle = withContext(Dispatchers.IO) {
         val baseNames = buildSet {
@@ -67,12 +67,10 @@ object LyricsLoader {
             if (title.isNotBlank()) add(title.trim())
         }.filter { it.isNotBlank() }.toList()
 
+        // Always auto-load .lrc from the song's own folder (same filename, case-insensitive) in both modes.
         val sidecar = findSidecarOnDisk(filePath, title, baseNames)
-            ?: if (safTreeUriString.isNotBlank()) {
-                findSidecarInSafTree(context, safTreeUriString, baseNames)
-            } else null
 
-        val embedded = if (contentUriString.isNotBlank()) {
+        val embedded = if (contentUriString.isNotBlank() || filePath.isNotBlank()) {
             readEmbeddedLyrics(context, contentUriString, filePath)
         } else null
 
@@ -80,7 +78,6 @@ object LyricsLoader {
         val synced = ordered.firstOrNull { hasSyncedTimestamps(it.content) }
         val plain = ordered.firstOrNull { !hasSyncedTimestamps(it.content) }
             ?: ordered.firstOrNull()?.let { src ->
-                // Strip timestamps to offer clean normal lyrics view even when only synced exists
                 val stripped = src.content.lineSequence()
                     .map { it.replace(LRC_TIMESTAMP_REGEX, "").trim() }
                     .filter { it.isNotEmpty() && !it.matches(Regex("^\\[[a-zA-Z]+:.*]$")) }
@@ -88,7 +85,7 @@ object LyricsLoader {
                 if (stripped.isNotBlank()) {
                     LoadedLyricsResult(
                         content = stripped,
-                        sourceLabel = "${src.sourceLabel} (Plain view)",
+                        sourceLabel = src.sourceLabel,
                         detectedCharset = src.detectedCharset
                     )
                 } else null
@@ -114,7 +111,7 @@ object LyricsLoader {
         contentUriString: String,
         filePath: String,
         title: String,
-        safTreeUriString: String,
+        safTreeUriString: String = "",
         preferLrcOverEmbedded: Boolean = true
     ): LoadedLyricsResult? = loadBundleForTrack(
         context = context,
@@ -178,8 +175,8 @@ object LyricsLoader {
     }
 
     /**
-     * Finds sidecar `.lrc` / `.txt` directly on disk — checks the audio file's own folder,
-     * its `Lyrics/` subfolder, and common storage lyrics folders. Prefers synced `.lrc` files.
+     * Finds sidecar `.lrc` / `.txt` directly in the song's own folder (same file name,
+     * case-insensitive), preferring `.lrc` with synced timestamps.
      */
     internal fun findSidecarOnDisk(
         filePath: String,
@@ -191,22 +188,6 @@ object LyricsLoader {
                 val parent = runCatching { File(filePath).parentFile }.getOrNull()
                 if (parent != null) {
                     add(parent)
-                    add(File(parent, "Lyrics"))
-                    add(File(parent, "lyrics"))
-                    parent.parentFile?.let { gp ->
-                        add(File(gp, "Lyrics"))
-                        add(File(gp, "lyrics"))
-                    }
-                }
-            }
-            runCatching {
-                @Suppress("DEPRECATION")
-                val root = android.os.Environment.getExternalStorageDirectory()
-                if (root != null) {
-                    add(File(root, "Music/Lyrics"))
-                    add(File(root, "Lyrics"))
-                    add(File(root, "Download/Lyrics"))
-                    add(File(root, "Music"))
                 }
             }
         }.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }

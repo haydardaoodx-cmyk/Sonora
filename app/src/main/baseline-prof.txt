@@ -1,13 +1,18 @@
-# Baseline Profile rules for Sonora cold startup and 60fps scrolling/animation paths
-HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+# ART Baseline Profile for Sonora startup, artwork cache, Now Playing pager, and spring motion.
 HSPLcom/example/SonoraApplication;->onCreate()V
-HSPLcom/example/core/designsystem/SonoraThemeKt;->SonoraTheme(**)**
-HSPLcom/example/core/designsystem/SonoraGlassKt;->sonoraGlass(**)**
-HSPLcom/example/core/ui/SonoraBottomBarKt;->SonoraFloatingBottomBar(**)**
-HSPLcom/example/core/ui/AlbumArtLoaderKt;->SonoraArtwork(**)**
-HSPLcom/example/feature/home/HomeScreenKt;->HomeScreen(**)**
-HSPLcom/example/feature/library/LibraryScreenKt;->LibraryScreen(**)**
-HSPLcom/example/feature/player/SonoraPlayerOverlayKt;->SonoraPlayerOverlay(**)**
-HSPLcom/example/feature/player/NowPlayingDesignsKt;->NowPlayingDesignStage(**)**
-HSPLcom/example/core/audio/dsp/SonoraDspAudioProcessor;->queueInput(Ljava/nio/ByteBuffer;)V
-HSPLcom/example/core/audio/playback/SonoraPlaybackService;->onCreate()V
+HSPLcom/example/SonoraApplication;->newImageLoader(Landroid/content/Context;)Lcoil3/ImageLoader;
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+Lcom/example/ui/SonoraViewModel;
+Lcom/example/core/designsystem/SonoraThemeKt;
+Lcom/example/core/designsystem/SonoraColorEngine;
+Lcom/example/core/designsystem/SonoraBackgroundsKt;
+Lcom/example/core/ui/AlbumArtLoaderKt;
+Lcom/example/core/ui/SonoraArtKeyer;
+Lcom/example/core/ui/SonoraArtFetcher;
+Lcom/example/core/ui/ArtworkDiskCache;
+Lcom/example/core/library/scanner/ArtworkCacheWorker;
+Lcom/example/core/library/data/db/TrackArtCacheEntity;
+Lcom/example/feature/player/SonoraPlayerOverlayKt;
+Lcom/example/feature/player/NowPlayingDesignsKt;
+HSPLandroidx/compose/foundation/pager/PagerKt;->HorizontalPager*(**)**
+HSPLandroidx/compose/foundation/gestures/AnchoredDraggableKt;->anchoredDraggable*(**)**

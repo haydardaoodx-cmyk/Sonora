@@ -137,17 +137,19 @@ object SonoraColorEngine {
 
     /**
      * Now Playing text & metadata color derived from accent:
-     * very darkened variation in light mode, very light variation in dark mode, always >= 4.5:1.
+     * - Title: tone 25 (light) / tone 90 (dark)
+     * - Artist, album, tags: tone 35 (light) / tone 80 (dark)
+     * Always enforces >= 4.5:1 contrast against [background].
      */
     fun nowPlayingTextColor(accent: Color, background: Color, isDark: Boolean): Color {
-        val candidate = if (isDark) toneColor(accent, tone = 94f, chromaScale = 0.28f)
-        else toneColor(accent, tone = 14f, chromaScale = 0.48f)
+        val candidate = if (isDark) toneColor(accent, tone = 90f, chromaScale = 0.28f)
+        else toneColor(accent, tone = 25f, chromaScale = 0.46f)
         return ensureContrast(candidate, background, 4.5f, preferLight = isDark)
     }
 
     fun nowPlayingMutedTextColor(accent: Color, background: Color, isDark: Boolean): Color {
         val candidate = if (isDark) toneColor(accent, tone = 80f, chromaScale = 0.28f)
-        else toneColor(accent, tone = 28f, chromaScale = 0.42f)
+        else toneColor(accent, tone = 35f, chromaScale = 0.40f)
         return ensureContrast(candidate, background, 4.5f, preferLight = isDark)
     }
 

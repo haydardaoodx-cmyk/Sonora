@@ -106,37 +106,86 @@ data class ScanSettings(
     val lastScanEpochMs: Long = 0L
 ) {
     fun effectiveIncludedFolders(): Set<String> = when {
-        musicSourceMode == MusicSourceMode.SELECTED_FOLDERS -> selectedFolders.ifEmpty { includedFolders }
-        folderMode == FolderFilterMode.INCLUSIVE -> selectedFolders.ifEmpty { includedFolders }
+        musicSourceMode == MusicSourceMode.SELECTED_FOLDERS -> selectedFolders
+        folderMode == FolderFilterMode.INCLUSIVE -> selectedFolders
         else -> emptySet()
     }
 
     fun effectiveExcludedFolders(): Set<String> = when {
+        musicSourceMode == MusicSourceMode.ALL_DEVICE_MUSIC -> emptySet()
         musicSourceMode == MusicSourceMode.SELECTED_FOLDERS -> emptySet()
-        folderMode == FolderFilterMode.EXCLUSIVE -> selectedFolders.ifEmpty { excludedFolders }
         else -> emptySet()
     }
 
     /**
      * Strict folder filter check shared between scanner diff and live playback queue pruning.
-     * When [MusicSourceMode.SELECTED_FOLDERS] (or INCLUSIVE mode) has 0 selected folders,
-     * returns false (never falls back to allowing all device music).
+     * - [MusicSourceMode.ALL_DEVICE_MUSIC]: ALWAYS allows every audio folder on the device.
+     * - [MusicSourceMode.SELECTED_FOLDERS]: canonicalizes both relative ("Music/SongRadar")
+     *   and absolute ("/storage/emulated/0/Music/SongRadar", "/sdcard/Music/SongRadar/") paths
+     *   so MediaStore and direct filesystem scans always match cleanly, including subfolders.
+     *   Returns false when 0 folders are ticked (never falls back to scanning all).
      */
     fun isFolderPathAllowed(folderOrFilePath: String): Boolean {
-        val norm = folderOrFilePath.replace('\\', '/').trimEnd('/').lowercase()
-        if (musicSourceMode == MusicSourceMode.SELECTED_FOLDERS || folderMode == FolderFilterMode.INCLUSIVE) {
-            val included = effectiveIncludedFolders()
-            if (included.isEmpty()) return false
-            return included.any { inc ->
-                val incNorm = inc.replace('\\', '/').trimEnd('/').lowercase()
-                incNorm.isNotEmpty() && (norm == incNorm || norm.startsWith("$incNorm/"))
-            }
+        if (musicSourceMode == MusicSourceMode.ALL_DEVICE_MUSIC) return true
+        if (selectedFolders.isEmpty()) return false
+        val norm = canonicalRelativePath(folderOrFilePath)
+        if (norm.isEmpty()) return false
+        return selectedFolders.any { inc ->
+            val incNorm = canonicalRelativePath(inc)
+            incNorm.isNotEmpty() && (norm == incNorm || norm.startsWith("$incNorm/"))
         }
-        val excluded = effectiveExcludedFolders()
-        if (excluded.isEmpty()) return true
-        return excluded.none { ex ->
-            val exNorm = ex.replace('\\', '/').trimEnd('/').lowercase()
-            exNorm.isNotEmpty() && (norm == exNorm || norm.startsWith("$exNorm/"))
+    }
+
+    companion object {
+        /**
+         * Converts any Android storage path (`/storage/emulated/0/Music/Rock/`, `/sdcard/Music/Rock`,
+         * `Music\Rock\`) into a canonical lowercase relative path (`music/rock`) for rock-solid matching.
+         */
+        fun canonicalRelativePath(raw: String): String {
+            var p = raw.trim().replace('\\', '/')
+            while (p.contains("//")) p = p.replace("//", "/")
+            p = p.trimEnd('/')
+            val lower = p.lowercase()
+            val stripped = when {
+                lower.startsWith("/storage/emulated/0/") -> p.substring("/storage/emulated/0/".length)
+                lower == "/storage/emulated/0" -> ""
+                lower.startsWith("/storage/emulated/legacy/") -> p.substring("/storage/emulated/legacy/".length)
+                lower.startsWith("/sdcard/") -> p.substring("/sdcard/".length)
+                lower == "/sdcard" -> ""
+                lower.startsWith("/mnt/sdcard/") -> p.substring("/mnt/sdcard/".length)
+                lower.startsWith("/storage/") -> {
+                    val after = p.removePrefix("/storage/")
+                    val slash = after.indexOf('/')
+                    if (slash >= 0) after.substring(slash + 1) else ""
+                }
+                else -> p.trimStart('/')
+            }
+            return stripped.trim('/').lowercase()
+        }
+
+        /**
+         * Display-friendly relative path preserving original casing (e.g. `Music/SongRadar`).
+         */
+        fun displayRelativePath(raw: String): String {
+            var p = raw.trim().replace('\\', '/')
+            while (p.contains("//")) p = p.replace("//", "/")
+            p = p.trimEnd('/')
+            val lower = p.lowercase()
+            val stripped = when {
+                lower.startsWith("/storage/emulated/0/") -> p.substring("/storage/emulated/0/".length)
+                lower == "/storage/emulated/0" -> ""
+                lower.startsWith("/storage/emulated/legacy/") -> p.substring("/storage/emulated/legacy/".length)
+                lower.startsWith("/sdcard/") -> p.substring("/sdcard/".length)
+                lower == "/sdcard" -> ""
+                lower.startsWith("/mnt/sdcard/") -> p.substring("/mnt/sdcard/".length)
+                lower.startsWith("/storage/") -> {
+                    val after = p.removePrefix("/storage/")
+                    val slash = after.indexOf('/')
+                    if (slash >= 0) after.substring(slash + 1) else ""
+                }
+                else -> p.trimStart('/')
+            }
+            return stripped.trim('/').ifBlank { "Internal storage" }
         }
     }
 }
@@ -196,6 +245,7 @@ data class SonoraSettings(
     val lastBackupMs: Long = 0L,
     val homeTabId: String = NavTab.HOME.id,
     val preferLrcOverEmbedded: Boolean = true,
+    val preferSyncedLyrics: Boolean = true,
     val playlistOrderIds: List<Long> = emptyList(),
     val playlistCoverUris: Map<Long, String> = emptyMap(),
     val playlistReorderUnlocked: Boolean = false,
@@ -238,6 +288,7 @@ class SettingsRepository(private val context: Context) {
         val NAV_VISIBLE_TABS = stringSetPreferencesKey("nav_visible_tabs")
         val HOME_TAB_ID = stringPreferencesKey("home_tab_id")
         val PREFER_LRC_OVER_EMBEDDED = booleanPreferencesKey("prefer_lrc_over_embedded")
+        val PREFER_SYNCED_LYRICS = booleanPreferencesKey("prefer_synced_lyrics")
         val PLAYLIST_ORDER_IDS = stringPreferencesKey("playlist_order_ids")
         val PLAYLIST_COVER_URIS = stringPreferencesKey("playlist_cover_uris")
         val PLAYLIST_REORDER_UNLOCKED = booleanPreferencesKey("playlist_reorder_unlocked")
@@ -326,6 +377,7 @@ class SettingsRepository(private val context: Context) {
             lastBackupMs = prefs[Keys.LAST_BACKUP_MS] ?: 0L,
             homeTabId = prefs[Keys.HOME_TAB_ID] ?: NavTab.HOME.id,
             preferLrcOverEmbedded = prefs[Keys.PREFER_LRC_OVER_EMBEDDED] ?: true,
+            preferSyncedLyrics = prefs[Keys.PREFER_SYNCED_LYRICS] ?: true,
             playlistOrderIds = decodeLongList(prefs[Keys.PLAYLIST_ORDER_IDS]),
             playlistCoverUris = decodePlaylistCoverMap(prefs[Keys.PLAYLIST_COVER_URIS]),
             playlistReorderUnlocked = prefs[Keys.PLAYLIST_REORDER_UNLOCKED] ?: false,
@@ -439,6 +491,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setPreferLrcOverEmbedded(preferLrc: Boolean) {
         context.sonoraDataStore.edit { prefs ->
             prefs[Keys.PREFER_LRC_OVER_EMBEDDED] = preferLrc
+        }
+    }
+
+    suspend fun setPreferSyncedLyrics(preferSynced: Boolean) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.PREFER_SYNCED_LYRICS] = preferSynced
         }
     }
 

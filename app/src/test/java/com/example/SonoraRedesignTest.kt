@@ -180,13 +180,163 @@ class SonoraRedesignTest {
         )
         assertEquals(1, tickedDiff.tracksToInsert.size)
 
-        // ALL_DEVICE_MUSIC with EXCLUDE still allows non-excluded folders
-        val allExclude = ScanSettings(
+        // ALL_DEVICE_MUSIC scans everything unconditionally (no include/exclude folders)
+        val allMode = ScanSettings(
             musicSourceMode = MusicSourceMode.ALL_DEVICE_MUSIC,
             folderMode = FolderFilterMode.EXCLUSIVE,
             selectedFolders = setOf("Music/VoiceNotes")
         )
-        assertTrue(allExclude.isFolderPathAllowed("Music/Rock"))
-        assertFalse(allExclude.isFolderPathAllowed("Music/VoiceNotes"))
+        assertTrue(allMode.isFolderPathAllowed("Music/Rock"))
+        assertTrue(allMode.isFolderPathAllowed("Music/VoiceNotes"))
+        assertTrue(allMode.isFolderPathAllowed("/storage/emulated/0/Music/VoiceNotes"))
+    }
+
+    @Test
+    fun `canonical path matching handles storage prefixes slashes case and subfolders`() {
+        assertEquals(
+            "music/songradar",
+            ScanSettings.canonicalRelativePath("/storage/emulated/0/Music/SongRadar/")
+        )
+        assertEquals(
+            "music/songradar",
+            ScanSettings.canonicalRelativePath("/sdcard/music/songradar")
+        )
+        assertEquals(
+            "music/songradar",
+            ScanSettings.canonicalRelativePath("Music\\SongRadar\\")
+        )
+        assertEquals(
+            "Music/SongRadar",
+            ScanSettings.displayRelativePath("/storage/emulated/0/Music/SongRadar/")
+        )
+
+        val selectedAbs = ScanSettings(
+            musicSourceMode = MusicSourceMode.SELECTED_FOLDERS,
+            selectedFolders = setOf("/storage/emulated/0/Music/SongRadar/")
+        )
+        assertTrue(selectedAbs.isFolderPathAllowed("Music/SongRadar"))
+        assertTrue(selectedAbs.isFolderPathAllowed("/sdcard/music/songradar/Albums/2025"))
+        assertFalse(selectedAbs.isFolderPathAllowed("Music/SongRadarExtra"))
+        assertFalse(selectedAbs.isFolderPathAllowed("Download"))
+
+        // Never falls back to stale includedFolders when selectedFolders is empty
+        val staleIncluded = ScanSettings(
+            musicSourceMode = MusicSourceMode.SELECTED_FOLDERS,
+            selectedFolders = emptySet(),
+            includedFolders = setOf("Music/OldFolder")
+        )
+        assertFalse(staleIncluded.isFolderPathAllowed("Music/OldFolder"))
+    }
+
+    @Test
+    fun `lyrics loader auto-loads case-insensitive same-folder lrc file`() {
+        val tempDir = kotlin.io.path.createTempDirectory("sonora_lrc_test_").toFile()
+        try {
+            val audioFile = java.io.File(tempDir, "MySong.mp3").apply { writeText("fake") }
+            java.io.File(tempDir, "mysong.LRC").writeText("[00:01.00]Hello world\n[00:04.00]Second line")
+
+            val result = com.example.core.companion.LyricsLoader.findSidecarOnDisk(
+                filePath = audioFile.absolutePath,
+                title = "Other Title",
+                baseNames = listOf("MySong", "Other Title")
+            )
+            assertTrue("Expected same-folder .LRC to be loaded", result != null)
+            assertTrue(com.example.core.companion.LyricsLoader.hasSyncedTimestamps(result!!.content))
+            assertTrue(result.content.contains("Hello world"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `artwork cache key and staleness match songId modified time and sizeBytes`() {
+        val entry = com.example.core.library.data.db.TrackArtCacheEntity(
+            trackId = 42L,
+            lastModifiedMs = 123456L,
+            sizeBytes = 987654L,
+            hasArt = true,
+            thumbPath = "/tmp/t.webp",
+            coverPath = "/tmp/c.webp",
+            dominantArgb = 0xFF224488.toInt(),
+            vibrantArgb = 0xFF3366CC.toInt()
+        )
+        assertTrue(entry.matchesFile(123456L, 987654L))
+        assertFalse(entry.matchesFile(123457L, 987654L))
+        assertFalse(entry.matchesFile(123456L, 987655L))
+        assertEquals("42_123456_987654", entry.cacheKeySuffix())
+
+        val keyA = com.example.core.ui.SonoraArtKey(
+            contentUri = "content://a",
+            filePath = "/a.mp3",
+            albumId = 1L,
+            songId = 42L,
+            lastModifiedMs = 123456L,
+            sizeBytes = 987654L
+        )
+        val keyB = keyA.copy(sizeBytes = 987655L)
+        assertTrue(keyA.stableKey != keyB.stableKey)
+    }
+
+    @Test
+    fun `artwork cache worker orders priority tracks ahead of library`() {
+        fun fakeTrack(id: Long) = com.example.core.library.data.db.TrackEntity(
+            id = id,
+            contentUri = "content://$id",
+            mediaStoreId = id,
+            displayName = "T$id",
+            title = "T$id",
+            artist = "A",
+            albumArtist = "A",
+            album = "Al",
+            albumId = 1L,
+            genre = "",
+            composer = "",
+            year = 2024,
+            trackNumber = null,
+            discNumber = null,
+            durationMs = 1000L,
+            sizeBytes = 1000L,
+            mimeType = "audio/mpeg",
+            formatExtension = "mp3",
+            bitrateKbps = 320,
+            sampleRateHz = 44100,
+            bitDepth = 16,
+            folderPath = "Music",
+            folderName = "Music",
+            filePath = "/Music/T$id.mp3",
+            dateAddedEpochSec = 1L,
+            lastModifiedMs = 1L,
+            fingerprint = "fp_$id",
+            normalizedSearchText = "t$id"
+        )
+
+        val ordered = com.example.core.library.scanner.ArtworkCacheWorker.orderTracksByPriority(
+            tracks = listOf(fakeTrack(1), fakeTrack(2), fakeTrack(3), fakeTrack(4)),
+            priorityIds = listOf(3L, 1L, 999L)
+        )
+        assertEquals(listOf(3L, 1L, 2L, 4L), ordered.map { it.id })
+    }
+
+    @Test
+    fun `now playing title and metadata colors maintain at least 4_5 contrast in light and dark modes`() {
+        val accents = listOf(
+            androidx.compose.ui.graphics.Color(0xFF3366FF),
+            androidx.compose.ui.graphics.Color(0xFFFF8800),
+            androidx.compose.ui.graphics.Color(0xFF1DB954),
+            androidx.compose.ui.graphics.Color(0xFFE91E63)
+        )
+        for (accent in accents) {
+            val darkBg = com.example.core.designsystem.SonoraColorEngine.toneColor(accent, tone = 9f, chromaScale = 0.36f)
+            val darkTitle = com.example.core.designsystem.SonoraColorEngine.nowPlayingTextColor(accent, darkBg, isDark = true)
+            val darkMuted = com.example.core.designsystem.SonoraColorEngine.nowPlayingMutedTextColor(accent, darkBg, isDark = true)
+            assertTrue(com.example.core.designsystem.SonoraColorEngine.contrastRatio(darkTitle, darkBg) >= 4.5f)
+            assertTrue(com.example.core.designsystem.SonoraColorEngine.contrastRatio(darkMuted, darkBg) >= 4.5f)
+
+            val lightBg = com.example.core.designsystem.SonoraColorEngine.toneColor(accent, tone = 89f, chromaScale = 0.32f)
+            val lightTitle = com.example.core.designsystem.SonoraColorEngine.nowPlayingTextColor(accent, lightBg, isDark = false)
+            val lightMuted = com.example.core.designsystem.SonoraColorEngine.nowPlayingMutedTextColor(accent, lightBg, isDark = false)
+            assertTrue(com.example.core.designsystem.SonoraColorEngine.contrastRatio(lightTitle, lightBg) >= 4.5f)
+            assertTrue(com.example.core.designsystem.SonoraColorEngine.contrastRatio(lightMuted, lightBg) >= 4.5f)
+        }
     }
 }

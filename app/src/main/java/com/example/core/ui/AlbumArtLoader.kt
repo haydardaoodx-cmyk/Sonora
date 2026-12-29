@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,15 +52,25 @@ import coil3.key.Keyer
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.Options
+import coil3.request.crossfade
 import coil3.size.pxOrElse
+import com.example.core.library.data.db.TrackArtCacheEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
 
 /**
+ * In-memory snapshot of Room's `track_art_cache` table provided at the root so artwork
+ * composables resolve cached WebP paths and `hasArt` instantaneously with zero main-thread I/O.
+ */
+val LocalArtworkCacheMap = compositionLocalOf<Map<Long, TrackArtCacheEntity>> { emptyMap() }
+
+/**
  * Stable Coil 3 request model for local embedded artwork, folder cover images,
- * and MediaStore album art URIs.
+ * MediaStore album art URIs, and app-private WebP cached files.
+ *
+ * Cache key always includes: song ID + lastModifiedMs + sizeBytes.
  */
 data class SonoraArtKey(
     val contentUri: String?,
@@ -68,13 +79,18 @@ data class SonoraArtKey(
     val maxPx: Int = 512,
     val songId: Long = 0L,
     val lastModifiedMs: Long = 0L,
-    val skipThumbnailCache: Boolean = false
+    val sizeBytes: Long = 0L,
+    val skipThumbnailCache: Boolean = false,
+    val cachedPath: String? = null
 ) {
     val stableKey: String
-        get() = "$songId|$lastModifiedMs|${contentUri.orEmpty()}|${filePath.orEmpty()}|${albumId ?: -1L}|$maxPx|${if (skipThumbnailCache) 1 else 0}"
+        get() = "$songId|$lastModifiedMs|$sizeBytes|${contentUri.orEmpty()}|${filePath.orEmpty()}|${albumId ?: -1L}|$maxPx|${if (skipThumbnailCache) 1 else 0}|${cachedPath.orEmpty()}"
 
     val hasAnySource: Boolean
-        get() = !contentUri.isNullOrBlank() || !filePath.isNullOrBlank() || (albumId != null && albumId > 0L)
+        get() = !cachedPath.isNullOrBlank() ||
+            !contentUri.isNullOrBlank() ||
+            !filePath.isNullOrBlank() ||
+            (albumId != null && albumId > 0L)
 }
 
 class SonoraArtKeyer : Keyer<SonoraArtKey> {
@@ -82,13 +98,14 @@ class SonoraArtKeyer : Keyer<SonoraArtKey> {
         val w = options.size.width.pxOrElse { data.maxPx }
         val h = options.size.height.pxOrElse { data.maxPx }
         val req = maxOf(w, h).coerceIn(64, 1280)
-        return "${data.songId}|${data.lastModifiedMs}|${data.contentUri.orEmpty()}|${data.filePath.orEmpty()}|${data.albumId ?: -1L}|$req|${if (data.skipThumbnailCache) "hi" else "std"}"
+        val tier = if (req <= ArtworkDiskCache.THUMB_MAX_PX && !data.skipThumbnailCache) "t256" else "c1080"
+        return "${data.songId}|${data.lastModifiedMs}|${data.sizeBytes}|$tier|$req|${data.cachedPath.orEmpty()}"
     }
 }
 
 /**
- * Coil 3 Fetcher that decodes embedded audio pictures, folder covers, and MediaStore album art
- * with strict two-pass bounds checking and bounded stream reading to prevent OOMs on large covers.
+ * Coil 3 Fetcher that prefers app-private WebP cached files (256px thumb / 1080px cover),
+ * falling back to bounded direct decoding when the background worker hasn't processed the track yet.
  */
 class SonoraArtFetcher(
     private val context: Context,
@@ -101,7 +118,44 @@ class SonoraArtFetcher(
         val w = options.size.width.pxOrElse { data.maxPx }
         val h = options.size.height.pxOrElse { data.maxPx }
         val targetPx = maxOf(w, h).coerceIn(96, 1280)
-        val cacheKey = "${data.songId}|${data.lastModifiedMs}|${data.contentUri.orEmpty()}|${data.filePath.orEmpty()}|${data.albumId ?: -1L}|$targetPx"
+
+        // 1. Fast path: pre-generated WebP file in app storage.
+        val path = data.cachedPath
+        if (!path.isNullOrBlank()) {
+            val file = File(path)
+            if (file.exists() && file.length() > 0L) {
+                val bmp = decodeFileDownsampled(file, targetPx)
+                if (bmp != null) {
+                    return@withContext ImageFetchResult(
+                        image = bmp.asImage(shareable = true),
+                        isSampled = true,
+                        dataSource = DataSource.DISK
+                    )
+                }
+            }
+        }
+
+        // 2. Fallback: check app-private WebP cache by deterministic file name before heavy decode.
+        if (data.songId > 0L && (data.lastModifiedMs > 0L || data.sizeBytes > 0L)) {
+            val candidate = if (targetPx <= ArtworkDiskCache.THUMB_MAX_PX && !data.skipThumbnailCache) {
+                ArtworkDiskCache.thumbFile(context, data.songId, data.lastModifiedMs, data.sizeBytes)
+            } else {
+                ArtworkDiskCache.coverFile(context, data.songId, data.lastModifiedMs, data.sizeBytes)
+            }
+            if (candidate.exists() && candidate.length() > 0L) {
+                val bmp = decodeFileDownsampled(candidate, targetPx)
+                if (bmp != null) {
+                    return@withContext ImageFetchResult(
+                        image = bmp.asImage(shareable = true),
+                        isSampled = true,
+                        dataSource = DataSource.DISK
+                    )
+                }
+            }
+        }
+
+        // 3. Direct bounded decode (off main thread).
+        val cacheKey = "${data.songId}|${data.lastModifiedMs}|${data.sizeBytes}|${data.contentUri.orEmpty()}|${data.filePath.orEmpty()}|${data.albumId ?: -1L}|$targetPx"
         if (AlbumArtResolver.isKnownMissing(cacheKey)) return@withContext null
 
         val bitmap = AlbumArtResolver.loadBitmapDirect(
@@ -121,6 +175,23 @@ class SonoraArtFetcher(
             isSampled = true,
             dataSource = DataSource.DISK
         )
+    }
+
+    private fun decodeFileDownsampled(file: File, maxPx: Int): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = AlbumArtResolver.calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxPx)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        }
     }
 
     class Factory(private val context: Context) : Fetcher.Factory<SonoraArtKey> {
@@ -184,7 +255,7 @@ object AlbumArtResolver {
         }
     }
 
-    private val paletteCache = LruCache<String, com.example.core.designsystem.SonoraArtworkPalette>(96)
+    private val paletteCache = LruCache<String, com.example.core.designsystem.SonoraArtworkPalette>(128)
 
     private fun paletteCacheKey(songId: Long, lastModifiedMs: Long, contentUri: String?, albumId: Long?): String =
         if (songId > 0L) "song:$songId:$lastModifiedMs"
@@ -237,7 +308,6 @@ object AlbumArtResolver {
         skipThumbnailCache: Boolean = false
     ): Bitmap? {
         return try {
-            // Never reuse small cached thumbnails for large Now Playing artwork requests.
             if (!skipThumbnailCache && maxSizePx <= 400) {
                 ThumbnailDiskCache.read(context, contentUri, filePath, albumId, maxSizePx)?.let {
                     return it
@@ -341,9 +411,8 @@ object AlbumArtResolver {
         maxSizePx: Int
     ): Bitmap? {
         val resolver = context.contentResolver
-        val size = maxSizePx.coerceIn(96, 1024)
+        val size = maxSizePx.coerceIn(96, 1080)
 
-        // Android 10+ (API 29+) preferred scoped-storage thumbnail loader.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             mediaStoreAlbumEntryUri(albumId)?.let { albumUri ->
                 val thumb = runCatching {
@@ -362,7 +431,6 @@ object AlbumArtResolver {
             }
         }
 
-        // Legacy fallback for older Android versions and custom providers.
         val uri = mediaStoreAlbumArtUri(albumId) ?: return null
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -409,54 +477,94 @@ object AlbumArtResolver {
 }
 
 /**
- * Preloads the previous 2 and next 2 queue covers into Coil's memory & disk cache at
- * Now Playing resolution, and extracts their accent colors ahead of time off the main thread.
+ * Preloads the previous, current, and next queue covers (both 256px thumb & 1080px cover)
+ * into Coil's memory & disk cache off the main thread.
  */
 object ArtworkPreloader {
     suspend fun preloadNeighbors(
         context: Context,
         items: List<Triple<String?, String?, Long?>>, // contentUri, filePath, albumId
         currentIndex: Int,
-        nowPlayingPx: Int = 720,
+        nowPlayingPx: Int = ArtworkDiskCache.COVER_MAX_PX,
         songIds: List<Long> = emptyList(),
         modifiedTimes: List<Long> = emptyList(),
+        sizeBytesList: List<Long> = emptyList(),
+        cacheMap: Map<Long, TrackArtCacheEntity> = emptyMap(),
         fallbackAccent: Color = Color(0xFF4F6DF5)
     ) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
-        val loader = SingletonImageLoader.get(context.applicationContext)
-        val start = (currentIndex - 1).coerceAtLeast(0)
-        val end = (currentIndex + 1).coerceAtMost(items.lastIndex)
+        val appCtx = context.applicationContext
+        val loader = SingletonImageLoader.get(appCtx)
+        val start = (currentIndex - 2).coerceAtLeast(0)
+        val end = (currentIndex + 2).coerceAtMost(items.lastIndex)
         for (i in start..end) {
             val (uri, path, albumId) = items[i]
             val sId = songIds.getOrElse(i) { 0L }
             val modMs = modifiedTimes.getOrElse(i) { 0L }
-            val key = SonoraArtKey(
+            val sz = sizeBytesList.getOrElse(i) { 0L }
+            val cached = cacheMap[sId]?.takeIf { it.matchesFile(modMs, sz) || (modMs == 0L && sz == 0L) }
+            if (cached != null && !cached.hasArt) continue
+
+            val thumbKey = SonoraArtKey(
+                contentUri = uri,
+                filePath = path,
+                albumId = albumId,
+                maxPx = ArtworkDiskCache.THUMB_MAX_PX,
+                songId = sId,
+                lastModifiedMs = modMs,
+                sizeBytes = sz,
+                skipThumbnailCache = false,
+                cachedPath = cached?.thumbPath?.takeIf { it.isNotBlank() }
+            )
+            if (thumbKey.hasAnySource) {
+                runCatching {
+                    loader.enqueue(
+                        ImageRequest.Builder(appCtx)
+                            .data(thumbKey)
+                            .size(ArtworkDiskCache.THUMB_MAX_PX)
+                            .crossfade(false)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .build()
+                    )
+                }
+            }
+
+            val coverKey = SonoraArtKey(
                 contentUri = uri,
                 filePath = path,
                 albumId = albumId,
                 maxPx = nowPlayingPx,
                 songId = sId,
                 lastModifiedMs = modMs,
-                skipThumbnailCache = true
+                sizeBytes = sz,
+                skipThumbnailCache = true,
+                cachedPath = cached?.coverPath?.takeIf { it.isNotBlank() }
             )
-            if (!key.hasAnySource) continue
-            val request = ImageRequest.Builder(context.applicationContext)
-                .data(key)
-                .size(nowPlayingPx)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .build()
-            runCatching { loader.enqueue(request) }
+            if (!coverKey.hasAnySource) continue
             runCatching {
-                AlbumArtResolver.extractArtworkPalette(
-                    context = context.applicationContext,
-                    songId = sId,
-                    lastModifiedMs = modMs,
-                    contentUri = uri,
-                    filePath = path,
-                    albumId = albumId,
-                    fallbackAccent = fallbackAccent
+                loader.enqueue(
+                    ImageRequest.Builder(appCtx)
+                        .data(coverKey)
+                        .size(nowPlayingPx)
+                        .crossfade(false)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
                 )
+            }
+            if (cached == null) {
+                runCatching {
+                    AlbumArtResolver.extractArtworkPalette(
+                        context = appCtx,
+                        songId = sId,
+                        lastModifiedMs = modMs,
+                        contentUri = uri,
+                        filePath = path,
+                        albumId = albumId,
+                        fallbackAccent = fallbackAccent
+                    )
+                }
             }
         }
     }
@@ -465,9 +573,134 @@ object ArtworkPreloader {
 private class LastPainterHolder(var painter: Painter? = null)
 
 /**
- * Coil 3-powered artwork composable with sized downsampling, disk+memory caching,
- * reactive StateFlow observation, previous-frame retention during loads,
- * graceful vinyl placeholder, and optional accent seed extraction.
+ * Dual-layer Now Playing cover composable:
+ *  - Shows cached 256px WebP thumbnail immediately.
+ *  - Layers 1080px WebP cover directly over it with NO crossfade.
+ *  - Shows placeholder ONLY if `hasArt == false` (or uncached error), never flashing during load.
+ */
+@Composable
+fun SonoraLayeredCover(
+    contentUri: String?,
+    filePath: String?,
+    albumId: Long?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(24.dp),
+    iconSize: Dp = 72.dp,
+    songId: Long = 0L,
+    lastModifiedMs: Long = 0L,
+    sizeBytes: Long = 0L,
+    cacheEntry: TrackArtCacheEntity? = null
+) {
+    val context = LocalContext.current
+    val cacheMap = LocalArtworkCacheMap.current
+    val resolvedCache = cacheEntry ?: remember(cacheMap, songId, lastModifiedMs, sizeBytes) {
+        cacheMap[songId]?.takeIf {
+            it.matchesFile(lastModifiedMs, sizeBytes) || (lastModifiedMs == 0L && sizeBytes == 0L)
+        }
+    }
+
+    val boxModifier = modifier
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surfaceContainer)
+
+    // Explicit known-artless song -> immediate placeholder, no decode work.
+    if (resolvedCache != null && !resolvedCache.hasArt) {
+        Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
+            ArtworkPlaceholder(contentDescription = contentDescription, iconSize = iconSize)
+        }
+        return
+    }
+
+    val thumbKey = remember(songId, lastModifiedMs, sizeBytes, contentUri, filePath, albumId, resolvedCache?.thumbPath) {
+        SonoraArtKey(
+            contentUri = contentUri,
+            filePath = filePath,
+            albumId = albumId,
+            maxPx = ArtworkDiskCache.THUMB_MAX_PX,
+            songId = songId,
+            lastModifiedMs = lastModifiedMs,
+            sizeBytes = sizeBytes,
+            skipThumbnailCache = false,
+            cachedPath = resolvedCache?.thumbPath?.takeIf { it.isNotBlank() }
+        )
+    }
+    val coverKey = remember(songId, lastModifiedMs, sizeBytes, contentUri, filePath, albumId, resolvedCache?.coverPath) {
+        SonoraArtKey(
+            contentUri = contentUri,
+            filePath = filePath,
+            albumId = albumId,
+            maxPx = ArtworkDiskCache.COVER_MAX_PX,
+            songId = songId,
+            lastModifiedMs = lastModifiedMs,
+            sizeBytes = sizeBytes,
+            skipThumbnailCache = true,
+            cachedPath = resolvedCache?.coverPath?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    if (!thumbKey.hasAnySource && !coverKey.hasAnySource) {
+        Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
+            ArtworkPlaceholder(contentDescription = contentDescription, iconSize = iconSize)
+        }
+        return
+    }
+
+    val thumbRequest = remember(context, thumbKey) {
+        ImageRequest.Builder(context)
+            .data(thumbKey)
+            .size(ArtworkDiskCache.THUMB_MAX_PX)
+            .crossfade(false)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .build()
+    }
+    val coverRequest = remember(context, coverKey) {
+        ImageRequest.Builder(context)
+            .data(coverKey)
+            .size(ArtworkDiskCache.COVER_MAX_PX)
+            .crossfade(false)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .build()
+    }
+
+    val thumbPainter = rememberAsyncImagePainter(model = thumbRequest)
+    val coverPainter = rememberAsyncImagePainter(model = coverRequest)
+    val thumbState by thumbPainter.state.collectAsState()
+    val coverState by coverPainter.state.collectAsState()
+
+    val thumbReady = thumbState is AsyncImagePainter.State.Success
+    val coverReady = coverState is AsyncImagePainter.State.Success
+    val bothErrored = thumbState is AsyncImagePainter.State.Error &&
+        coverState is AsyncImagePainter.State.Error
+
+    Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
+        if (thumbReady && !coverReady) {
+            Image(
+                painter = thumbPainter,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (coverReady) {
+            Image(
+                painter = coverPainter,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (!thumbReady && bothErrored) {
+            // Placeholder ONLY when confirmed missing/errored — never during loading!
+            ArtworkPlaceholder(contentDescription = contentDescription, iconSize = iconSize)
+        }
+    }
+}
+
+/**
+ * Coil 3-powered artwork composable for lists, cards, mini player, and thumbnails.
+ * Uses Room-cached 256px WebP thumbnails instantaneously when available with zero crossfade.
  */
 @Composable
 fun SonoraArtwork(
@@ -478,14 +711,32 @@ fun SonoraArtwork(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(12.dp),
     iconSize: Dp = 24.dp,
-    maxDecodePx: Int = 256,
+    maxDecodePx: Int = ArtworkDiskCache.THUMB_MAX_PX,
     songId: Long = 0L,
     lastModifiedMs: Long = 0L,
+    sizeBytes: Long = 0L,
     skipThumbnailCache: Boolean = false,
     onAccentColor: ((Color?) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val artKey = remember(songId, lastModifiedMs, contentUri, filePath, albumId, maxDecodePx, skipThumbnailCache) {
+    val cacheMap = LocalArtworkCacheMap.current
+    val resolvedCache = remember(cacheMap, songId, lastModifiedMs, sizeBytes) {
+        cacheMap[songId]?.takeIf {
+            it.matchesFile(lastModifiedMs, sizeBytes) || (lastModifiedMs == 0L && sizeBytes == 0L)
+        }
+    }
+
+    val cachedPath = remember(resolvedCache, maxDecodePx, skipThumbnailCache) {
+        if (resolvedCache == null || !resolvedCache.hasArt) null
+        else if (maxDecodePx <= ArtworkDiskCache.THUMB_MAX_PX && !skipThumbnailCache) {
+            resolvedCache.thumbPath.takeIf { it.isNotBlank() }
+        } else {
+            resolvedCache.coverPath.takeIf { it.isNotBlank() }
+                ?: resolvedCache.thumbPath.takeIf { it.isNotBlank() }
+        }
+    }
+
+    val artKey = remember(songId, lastModifiedMs, sizeBytes, contentUri, filePath, albumId, maxDecodePx, skipThumbnailCache, cachedPath) {
         SonoraArtKey(
             contentUri = contentUri,
             filePath = filePath,
@@ -493,13 +744,19 @@ fun SonoraArtwork(
             maxPx = maxDecodePx,
             songId = songId,
             lastModifiedMs = lastModifiedMs,
-            skipThumbnailCache = skipThumbnailCache
+            sizeBytes = sizeBytes,
+            skipThumbnailCache = skipThumbnailCache,
+            cachedPath = cachedPath
         )
     }
 
     if (onAccentColor != null && artKey.hasAnySource) {
-        LaunchedEffect(contentUri, filePath, albumId) {
-            onAccentColor(AlbumArtResolver.extractSeedColor(context, contentUri, filePath, albumId))
+        LaunchedEffect(songId, contentUri, filePath, albumId, resolvedCache?.vibrantArgb) {
+            if (resolvedCache != null && resolvedCache.hasArt && resolvedCache.vibrantArgb != 0) {
+                onAccentColor(Color(resolvedCache.vibrantArgb))
+            } else {
+                onAccentColor(AlbumArtResolver.extractSeedColor(context, contentUri, filePath, albumId))
+            }
         }
     }
 
@@ -514,7 +771,7 @@ fun SonoraArtwork(
             )
         )
 
-    if (!artKey.hasAnySource) {
+    if ((resolvedCache != null && !resolvedCache.hasArt) || !artKey.hasAnySource) {
         Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
             ArtworkPlaceholder(contentDescription = contentDescription, iconSize = iconSize)
         }
@@ -525,6 +782,7 @@ fun SonoraArtwork(
         ImageRequest.Builder(context)
             .data(artKey)
             .size(maxDecodePx)
+            .crossfade(false)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .build()
@@ -536,8 +794,8 @@ fun SonoraArtwork(
 
     when (val s = state) {
         is AsyncImagePainter.State.Success -> lastSuccess.painter = s.painter
-        is AsyncImagePainter.State.Error, AsyncImagePainter.State.Empty -> lastSuccess.painter = null
-        is AsyncImagePainter.State.Loading -> Unit
+        is AsyncImagePainter.State.Error -> lastSuccess.painter = null
+        is AsyncImagePainter.State.Loading, AsyncImagePainter.State.Empty -> Unit
     }
 
     Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
@@ -559,7 +817,7 @@ fun SonoraArtwork(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            else -> {
+            state is AsyncImagePainter.State.Error -> {
                 ArtworkPlaceholder(contentDescription = contentDescription, iconSize = iconSize)
             }
         }

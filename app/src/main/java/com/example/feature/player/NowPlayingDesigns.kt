@@ -89,6 +89,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.example.core.audio.playback.PlaybackUiState
 import com.example.core.audio.playback.QueueItem
 import com.example.core.audio.playback.SonoraRepeatMode
@@ -100,7 +109,6 @@ import com.example.core.designsystem.ShapePresetId
 import com.example.core.designsystem.SonoraExpressiveShapes
 import com.example.core.designsystem.SonoraMonoFont
 import com.example.core.designsystem.SonoraTheme
-import com.example.core.designsystem.SonoraTrackTransition
 import com.example.core.designsystem.nowPlayingArtShape
 import com.example.core.designsystem.playButtonShape
 import com.example.core.designsystem.skipButtonsShape
@@ -109,8 +117,10 @@ import com.example.core.library.data.db.NoteEntity
 import com.example.core.library.data.db.TagEntity
 import androidx.compose.ui.graphics.toArgb
 import com.example.core.ui.SonoraArtwork
+import com.example.core.ui.SonoraLayeredCover
 import com.example.core.ui.formatDuration
 import com.example.core.ui.squishyPress
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -173,10 +183,24 @@ data class NowPlayingStageContext(
     val genre: String = "",
     val heartBurstCounter: Int = 0,
     val rippleCounter: Int = 0,
+    val queue: List<QueueItem> = emptyList(),
+    val currentQueueIndex: Int = 0,
+    val displayAccentColor: Color? = null,
+    val onSelectQueueIndex: (Int) -> Unit = {},
+    val onDisplayedPageChanged: (Int) -> Unit = {},
+    val coverEntranceScaleProvider: () -> Float = { 1f },
+    val controlsEntryProvider: () -> Float = { 1f },
     val onArtAction: (com.example.core.designsystem.AlbumArtGestureAction) -> Unit = {},
     val onSwipeNext: () -> Unit = {},
     val onSwipePrev: () -> Unit = {}
 )
+
+private fun Modifier.nowPlayingContentEntry(progressProvider: () -> Float): Modifier =
+    this.graphicsLayer {
+        val e = progressProvider().coerceIn(0f, 1f)
+        translationY = (1f - e) * 24.dp.toPx()
+        alpha = e
+    }
 
 val LocalNowPlayingStageContext = androidx.compose.runtime.staticCompositionLocalOf { NowPlayingStageContext() }
 
@@ -627,55 +651,153 @@ private fun UtilityActionStrip(playback: PlaybackUiState, cb: NowPlayingCallback
     }
 }
 
+/**
+ * Single full-width HorizontalPager over the queue driving all cover transitions:
+ * - beyondViewportPageCount = 1 so adjacent covers are pre-laid-out and never clip.
+ * - Button/auto-advance: animateScrollToPage with tween(380, FastOutSlowInEasing).
+ * - Jumps > 1 song: scrollToPage to the neighbor first, then animate.
+ * - Swipe: native pager fling commits the settled queue index.
+ * - Covers stay at full opacity (alpha = 1f) and scale 1.0 -> 0.9 by page offset in graphicsLayer.
+ * - Renders instant 256px WebP thumb + 1080px WebP cover with zero crossfade and zero placeholder flash.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ArtStage(
-    currentItem: QueueItem,
-    forwardDirection: Boolean,
-    sizeDp: Int,
-    shape: Shape? = null
+private fun QueueCoverPager(
+    fallbackItem: QueueItem,
+    sizeDp: Int?,
+    shape: Shape,
+    modifier: Modifier = Modifier
 ) {
-    val shapes = SonoraTheme.tokens.themeConfig.shapes
     val stageCtx = LocalNowPlayingStageContext.current
-    val resolvedShape = shape ?: remember(shapes) { shapes.nowPlayingArtShape() }
-    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    val queue = stageCtx.queue
+    val targetIndex = stageCtx.currentQueueIndex
 
-    GestureAwareArtworkBox(
-        item = currentItem,
-        shape = resolvedShape,
-        flipMode = stageCtx.flipMode,
-        lyricSnippet = stageCtx.lyricSnippet,
-        genre = stageCtx.genre,
-        controlsEnabled = stageCtx.controlsEnabled,
-        onAction = stageCtx.onArtAction,
-        onHorizontalDragOffsetChange = { dragOffsetPx = it },
-        onSwipeCommitNext = stageCtx.onSwipeNext,
-        onSwipeCommitPrev = stageCtx.onSwipePrev,
-        heartBurstCounter = stageCtx.heartBurstCounter,
-        rippleCounter = stageCtx.rippleCounter,
-        modifier = Modifier.size(sizeDp.dp)
-    ) {
-        SonoraTrackTransition(
-            targetKey = "${currentItem.instanceId}_${currentItem.trackId}",
-            targetItem = currentItem,
-            transitionId = SonoraTheme.tokens.themeConfig.trackTransition,
-            forwardDirection = forwardDirection,
-            dragOffsetProvider = { dragOffsetPx }
-        ) { artItem ->
-            SonoraArtwork(
+    if (queue.isEmpty()) {
+        val coverMod = if (sizeDp != null) Modifier.size(sizeDp.dp) else Modifier.fillMaxSize()
+        Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            SonoraLayeredCover(
+                contentUri = fallbackItem.contentUri,
+                filePath = fallbackItem.filePath,
+                albumId = fallbackItem.albumId,
+                contentDescription = fallbackItem.title,
+                songId = fallbackItem.trackId,
+                lastModifiedMs = fallbackItem.lastModifiedMs,
+                sizeBytes = fallbackItem.sizeBytes,
+                shape = shape,
+                iconSize = if (sizeDp != null) 72.dp else 84.dp,
+                modifier = coverMod.graphicsLayer {
+                    val s = stageCtx.coverEntranceScaleProvider()
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f
+                }
+            )
+        }
+        return
+    }
+
+    val safeCount = queue.size.coerceAtLeast(1)
+    val safeTarget = targetIndex.coerceIn(0, safeCount - 1)
+    val pagerState = rememberPagerState(
+        initialPage = safeTarget,
+        pageCount = { queue.size.coerceAtLeast(1) }
+    )
+    var programmaticTarget by remember { mutableIntStateOf(safeTarget) }
+    val latestTarget by rememberUpdatedState(safeTarget)
+    val latestOnSelect by rememberUpdatedState(stageCtx.onSelectQueueIndex)
+    val latestOnDisplayed by rememberUpdatedState(stageCtx.onDisplayedPageChanged)
+
+    // Synchronize title/artist/album/colors directly with the pager page (never before the cover).
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                latestOnDisplayed(page)
+            }
+    }
+
+    // Commit user swipe fling to playback queue once settled, ignoring programmatic transitions.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { settled ->
+                if (settled in queue.indices && settled != latestTarget && settled != programmaticTarget) {
+                    programmaticTarget = settled
+                    latestOnSelect(settled)
+                }
+            }
+    }
+
+    // Handle Next/Prev buttons & auto-advance with neighbor pre-scroll for jumps > 1.
+    LaunchedEffect(safeTarget, queue.size) {
+        programmaticTarget = safeTarget
+        val current = pagerState.currentPage
+        if (current != safeTarget) {
+            if (abs(safeTarget - current) > 1) {
+                val neighbor = if (safeTarget > current) safeTarget - 1 else safeTarget + 1
+                pagerState.scrollToPage(neighbor.coerceIn(0, queue.lastIndex.coerceAtLeast(0)))
+            }
+            pagerState.animateScrollToPage(
+                page = safeTarget,
+                animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        beyondViewportPageCount = 1,
+        key = { idx -> queue.getOrNull(idx)?.instanceId ?: idx.toLong() },
+        userScrollEnabled = stageCtx.controlsEnabled && queue.size > 1,
+        modifier = modifier.fillMaxWidth()
+    ) { page ->
+        val artItem = queue.getOrNull(page) ?: fallbackItem
+        Box(
+            modifier = if (sizeDp != null) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            val itemModifier = (if (sizeDp != null) Modifier.size(sizeDp.dp) else Modifier.fillMaxSize())
+                .graphicsLayer {
+                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                        .coerceIn(-1f, 1f)
+                    val offsetScale = lerp(1f, 0.90f, abs(pageOffset))
+                    val entranceScale = stageCtx.coverEntranceScaleProvider()
+                    val s = offsetScale * entranceScale
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f // Full opacity at all times — never fade covers during transition.
+                }
+            SonoraLayeredCover(
                 contentUri = artItem.contentUri,
                 filePath = artItem.filePath,
                 albumId = artItem.albumId,
                 contentDescription = artItem.title,
                 songId = artItem.trackId,
                 lastModifiedMs = artItem.lastModifiedMs,
-                skipThumbnailCache = true,
-                shape = resolvedShape,
-                iconSize = 72.dp,
-                maxDecodePx = 720,
-                modifier = Modifier.size(sizeDp.dp)
+                sizeBytes = artItem.sizeBytes,
+                shape = shape,
+                iconSize = if (sizeDp != null) 72.dp else 84.dp,
+                modifier = itemModifier
             )
         }
     }
+}
+
+@Composable
+private fun ArtStage(
+    currentItem: QueueItem,
+    @Suppress("UNUSED_PARAMETER") forwardDirection: Boolean,
+    sizeDp: Int,
+    shape: Shape? = null
+) {
+    val shapes = SonoraTheme.tokens.themeConfig.shapes
+    val resolvedShape = shape ?: remember(shapes) { shapes.nowPlayingArtShape() }
+    QueueCoverPager(
+        fallbackItem = currentItem,
+        sizeDp = sizeDp,
+        shape = resolvedShape,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 /**
@@ -709,30 +831,30 @@ private fun ExpressiveDesign(
 
     val isDark = SonoraTheme.tokens.isDark
     val stageCtx = LocalNowPlayingStageContext.current
-    val accentSeed = SonoraTheme.tokens.accentSeedColor
+    val accentSeed = stageCtx.displayAccentColor ?: SonoraTheme.tokens.accentSeedColor
 
-    // #6: Darker derived background in dark mode, lighter derived background in light mode
-    // with very light / very darkened accent-derived text guaranteed >= 4.5:1 WCAG contrast.
-    val deepBg = remember(accentSeed, isDark, config.expressiveBgSaturation, config.expressiveBgBrightness, config.expressiveBgStrength) {
+    // Dark base strictly in tone 6..12; light mode airy tonal base.
+    // Title: tone 25 (light) / 90 (dark); Artist/album/tags: tone 35 (light) / 80 (dark); contrast >= 4.5:1.
+    val deepBg = remember(accentSeed, isDark, config.expressiveBgSaturation, config.expressiveBgBrightness) {
         if (isDark) {
-            val darkTone = (config.expressiveBgBrightness * 36f).coerceIn(12f, 34f)
+            val darkTone = (6f + config.expressiveBgBrightness * 6f).coerceIn(6f, 12f)
             com.example.core.designsystem.SonoraColorEngine.toneColor(
                 accentSeed,
                 tone = darkTone,
-                chromaScale = (0.45f + config.expressiveBgSaturation * 0.45f).coerceIn(0.3f, 0.95f)
+                chromaScale = (0.32f + config.expressiveBgSaturation * 0.30f).coerceIn(0.24f, 0.65f)
             )
         } else {
-            val lightTone = (76f + config.expressiveBgBrightness * 18f).coerceIn(82f, 95f)
+            val lightTone = (82f + config.expressiveBgBrightness * 14f).coerceIn(82f, 95f)
             com.example.core.designsystem.SonoraColorEngine.toneColor(
                 accentSeed,
                 tone = lightTone,
-                chromaScale = (0.30f + config.expressiveBgSaturation * 0.35f).coerceIn(0.2f, 0.72f)
+                chromaScale = (0.28f + config.expressiveBgSaturation * 0.30f).coerceIn(0.20f, 0.64f)
             )
         }
     }
     val bottomBg = remember(deepBg, isDark) {
-        if (isDark) com.example.core.designsystem.SonoraColorEngine.toneColor(deepBg, 9f, 0.42f)
-        else com.example.core.designsystem.SonoraColorEngine.toneColor(deepBg, 84f, 0.36f)
+        if (isDark) com.example.core.designsystem.SonoraColorEngine.toneColor(deepBg, 6f, 0.34f)
+        else com.example.core.designsystem.SonoraColorEngine.toneColor(deepBg, 84f, 0.34f)
     }
     val onBg = remember(accentSeed, deepBg, isDark) {
         com.example.core.designsystem.SonoraColorEngine.nowPlayingTextColor(accentSeed, deepBg, isDark)
@@ -740,9 +862,9 @@ private fun ExpressiveDesign(
     val onBgMuted = remember(accentSeed, deepBg, isDark) {
         com.example.core.designsystem.SonoraColorEngine.nowPlayingMutedTextColor(accentSeed, deepBg, isDark)
     }
-    val softChipBg = if (isDark) Color.White.copy(alpha = 0.16f) else onBg.copy(alpha = 0.10f)
+    val softChipBg = if (isDark) Color.White.copy(alpha = 0.14f) else onBg.copy(alpha = 0.10f)
     val activePillBg = if (isDark) onBg.copy(alpha = 0.96f) else onBg
-    val onActivePill = if (isDark) deepBg else deepBg
+    val onActivePill = deepBg
 
     val artShape: Shape = remember(shapes) {
         if (shapes.preset == ShapePresetId.RETRO_POP && shapes.nowPlayingArt == ShapeChoice.COOKIE) {
@@ -788,12 +910,15 @@ private fun ExpressiveDesign(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 18.dp),
+                .padding(top = 10.dp, bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top bar: translucent circular collapse button left, stats + brush + info right
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .nowPlayingContentEntry(stageCtx.controlsEntryProvider),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -801,6 +926,7 @@ private fun ExpressiveDesign(
                 Surface(
                     shape = CircleShape,
                     color = softChipBg,
+                    enabled = stageCtx.controlsEnabled,
                     onClick = cb.onCollapse,
                     interactionSource = collapseInter,
                     modifier = Modifier.size(48.dp).instantBouncyPress(collapseInter, 0.86f).testTag("np_collapse_button")
@@ -814,6 +940,7 @@ private fun ExpressiveDesign(
                     Surface(
                         shape = CircleShape,
                         color = softChipBg,
+                        enabled = stageCtx.controlsEnabled,
                         onClick = cb.onOpenStats,
                         interactionSource = statsInter,
                         modifier = Modifier.size(48.dp).instantBouncyPress(statsInter, 0.86f).testTag("np_stats_top_button")
@@ -826,6 +953,7 @@ private fun ExpressiveDesign(
                     Surface(
                         shape = CircleShape,
                         color = softChipBg,
+                        enabled = stageCtx.controlsEnabled,
                         onClick = cb.onOpenDesignPicker,
                         interactionSource = brushInter,
                         modifier = Modifier.size(48.dp).instantBouncyPress(brushInter, 0.86f).testTag("np_design_brush_button")
@@ -838,6 +966,7 @@ private fun ExpressiveDesign(
                     Surface(
                         shape = CircleShape,
                         color = softChipBg,
+                        enabled = stageCtx.controlsEnabled,
                         onClick = cb.onOpenSongInfo,
                         interactionSource = infoInter,
                         modifier = Modifier.size(48.dp).instantBouncyPress(infoInter, 0.86f).testTag("np_info_button")
@@ -851,76 +980,96 @@ private fun ExpressiveDesign(
 
             Spacer(modifier = Modifier.weight(0.38f))
 
-            // Large centered shaped artwork
-            ArtStage(item, fwd, 286, shape = artShape)
+            // Full-width HorizontalPager so adjacent covers never clip at the sides
+            QueueCoverPager(
+                fallbackItem = item,
+                sizeDp = 286,
+                shape = artShape,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(modifier = Modifier.weight(0.30f))
 
-            // Shifted slightly up: extra-bold rounded title + slightly bold artist & album
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 30.sp,
-                    lineHeight = 35.sp,
-                    letterSpacing = (-0.5).sp
-                ),
-                color = onBg,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+            // Title, artist, album & mood strip enter with motion (24dp rise + fade from progress 0.4)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .nowPlayingContentEntry(stageCtx.controlsEntryProvider),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = item.artist.ifBlank { "Unknown artist" },
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 17.sp
+                    text = item.title,
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 30.sp,
+                        lineHeight = 35.sp,
+                        letterSpacing = (-0.5).sp
                     ),
-                    color = onBgMuted,
-                    maxLines = 1,
+                    color = onBg,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(enabled = item.artist.isNotBlank()) { cb.onOpenArtist(item.artist) }
+                    modifier = Modifier.fillMaxWidth()
                 )
-                if (item.album.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
-                        text = "•",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = onBgMuted.copy(alpha = 0.65f)
-                    )
-                    Text(
-                        text = item.album,
-                        style = MaterialTheme.typography.titleSmall.copy(
+                        text = item.artist.ifBlank { "Unknown artist" },
+                        style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
+                            fontSize = 17.sp
                         ),
-                        color = onBgMuted.copy(alpha = 0.86f),
+                        color = onBgMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { cb.onOpenAlbum(item.album) }
+                        modifier = Modifier.clickable(enabled = stageCtx.controlsEnabled && item.artist.isNotBlank()) { cb.onOpenArtist(item.artist) }
+                    )
+                    if (item.album.isNotBlank()) {
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = onBgMuted.copy(alpha = 0.65f)
+                        )
+                        Text(
+                            text = item.album,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
+                            ),
+                            color = onBgMuted.copy(alpha = 0.86f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable(enabled = stageCtx.controlsEnabled) { cb.onOpenAlbum(item.album) }
+                        )
+                    }
+                }
+
+                // Moods, tags, and note preview (hidden when empty)
+                if (!meta.isEmpty) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SongMetaPreviewStrip(
+                        meta = meta,
+                        onEdit = cb.onOpenOrganize,
+                        onColor = onBg,
+                        containerColor = softChipBg
                     )
                 }
             }
 
-            // Moods, tags, and note preview (hidden when empty)
-            if (!meta.isEmpty) {
-                Spacer(modifier = Modifier.height(10.dp))
-                SongMetaPreviewStrip(
-                    meta = meta,
-                    onEdit = cb.onOpenOrganize,
-                    onColor = onBg,
-                    containerColor = softChipBg
-                )
-            }
-
             Spacer(modifier = Modifier.weight(0.32f))
 
+            // Controls enter with motion (24dp rise + fade from progress 0.4)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .nowPlayingContentEntry(stageCtx.controlsEntryProvider)
+            ) {
             // Asymmetrical Row 1: wide Play/Pause pill with text on LEFT + scalloped Next button on RIGHT
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -972,6 +1121,7 @@ private fun ExpressiveDesign(
                 Surface(
                     shape = skipShape,
                     color = softChipBg,
+                    enabled = stageCtx.controlsEnabled,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         cb.onNext()
@@ -1005,6 +1155,7 @@ private fun ExpressiveDesign(
                 Surface(
                     shape = skipShape,
                     color = softChipBg,
+                    enabled = stageCtx.controlsEnabled,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         cb.onPrevious()
@@ -1138,6 +1289,7 @@ private fun ExpressiveDesign(
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
+            }
         }
     }
 }
@@ -1216,26 +1368,15 @@ private fun MinimalDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boole
 
 // 3. Full cover
 @Composable
-private fun FullCoverDesign(playback: PlaybackUiState, item: QueueItem, fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
+private fun FullCoverDesign(playback: PlaybackUiState, item: QueueItem, @Suppress("UNUSED_PARAMETER") fwd: Boolean, meta: NowPlayingMetaPreview, hasLyrics: Boolean, cb: NowPlayingCallbacks, modifier: Modifier) {
+    val stageCtx = LocalNowPlayingStageContext.current
     Box(modifier = modifier.fillMaxSize()) {
-        SonoraTrackTransition(
-            targetKey = "${item.instanceId}_${item.trackId}",
-            targetItem = item,
-            transitionId = SonoraTheme.tokens.themeConfig.trackTransition,
-            forwardDirection = fwd,
+        QueueCoverPager(
+            fallbackItem = item,
+            sizeDp = null,
+            shape = RectangleShape,
             modifier = Modifier.fillMaxSize()
-        ) { artItem ->
-            SonoraArtwork(
-                contentUri = artItem.contentUri,
-                filePath = artItem.filePath,
-                albumId = artItem.albumId,
-                contentDescription = artItem.title,
-                shape = RectangleShape,
-                iconSize = 84.dp,
-                maxDecodePx = 768,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        )
         Box(
             modifier = Modifier.fillMaxSize().background(
                 Brush.verticalGradient(

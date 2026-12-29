@@ -103,6 +103,7 @@ fun SettingsScreen(
     onRestoreBackupUri: (Uri) -> Unit = {},
     onUpdateAudioPreferences: ((AudioPreferences) -> AudioPreferences) -> Unit = {},
     onSetPreferLrcOverEmbedded: (Boolean) -> Unit = {},
+    onSetPreferSyncedLyrics: (Boolean) -> Unit = {},
     onReplayTour: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
@@ -303,10 +304,10 @@ fun SettingsScreen(
                             checked = settings.scanSettings.hideShortClips,
                             onCheckedChange = onSetHideShortClips,
                             index = 3,
-                            count = 6
+                            count = 7
                         )
                         Surface(
-                            shape = segmentedCardShape(4, 6, outerCorner = 24.dp, innerCorner = 8.dp),
+                            shape = segmentedCardShape(4, 7, outerCorner = 24.dp, innerCorner = 8.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -338,12 +339,45 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                        Surface(
+                            shape = segmentedCardShape(5, 7, outerCorner = 24.dp, innerCorner = 8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Preferred lyrics style", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Automatically falls back to the other style if unavailable.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    SegmentedButton(
+                                        selected = settings.preferSyncedLyrics,
+                                        onClick = { onSetPreferSyncedLyrics(true) },
+                                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                                        label = { Text("Synced") },
+                                        modifier = Modifier.testTag("settings_lyrics_style_synced")
+                                    )
+                                    SegmentedButton(
+                                        selected = !settings.preferSyncedLyrics,
+                                        onClick = { onSetPreferSyncedLyrics(false) },
+                                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                                        label = { Text("Normal") },
+                                        modifier = Modifier.testTag("settings_lyrics_style_normal")
+                                    )
+                                }
+                            }
+                        }
                         SettingsActionRow(
                             title = "Rescan library",
                             subtitle = "Check device storage for added or removed tracks",
                             icon = Icons.Rounded.Refresh,
-                            index = 5,
-                            count = 6,
+                            index = 6,
+                            count = 7,
                             onClick = onRescanLibrary,
                             testTag = "settings_rescan_row"
                         )

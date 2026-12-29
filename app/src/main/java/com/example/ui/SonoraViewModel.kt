@@ -105,6 +105,27 @@ class SonoraViewModel @Inject constructor(
     val albumArtAccent: StateFlow<Color?> = playerController.artworkAccent
     val artworkPalette: StateFlow<com.example.core.designsystem.SonoraArtworkPalette?> = playerController.artworkPalette
 
+    val artCacheMap: StateFlow<Map<Long, com.example.core.library.data.db.TrackArtCacheEntity>> =
+        database.artCacheDao().observeAll()
+            .map { list -> list.associateBy { it.trackId } }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val artCacheProgress: StateFlow<Pair<Int, Int>?> =
+        androidx.work.WorkManager.getInstance(appContext)
+            .getWorkInfosForUniqueWorkFlow(com.example.core.library.scanner.ArtworkCacheWorker.UNIQUE_WORK_NAME)
+            .map { infos ->
+                val info = infos.firstOrNull { !it.state.isFinished } ?: return@map null
+                val done = info.progress.getInt(com.example.core.library.scanner.ArtworkCacheWorker.KEY_PROCESSED, 0)
+                val total = info.progress.getInt(com.example.core.library.scanner.ArtworkCacheWorker.KEY_TOTAL, 0)
+                if (total > 0 && done < total) done to total else null
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun enqueueArtworkCache(priorityTrackIds: LongArray = longArrayOf(), replace: Boolean = false) {
+        com.example.core.library.scanner.ArtworkCacheWorker.enqueue(appContext, priorityTrackIds, replace)
+    }
+
     private val _backupStatusMessage = MutableStateFlow<String?>(null)
     val backupStatusMessage: StateFlow<String?> = _backupStatusMessage.asStateFlow()
 
@@ -392,7 +413,22 @@ class SonoraViewModel @Inject constructor(
         viewModelScope.launch { settingsRepo.setOnboardingCompleted(true) }
     }
 
+    @Volatile
+    private var pendingFolderSaveJob: Job? = null
+
     fun triggerScan(useWorkManager: Boolean = true) {
+        val pending = pendingFolderSaveJob
+        if (pending != null && pending.isActive) {
+            viewModelScope.launch {
+                pending.join()
+                if (useWorkManager) {
+                    LibraryScanWorker.enqueue(appContext)
+                } else {
+                    runCatching { libraryRepo.runIncrementalScan() }
+                }
+            }
+            return
+        }
         if (useWorkManager) {
             LibraryScanWorker.enqueue(appContext)
         } else {
@@ -400,6 +436,29 @@ class SonoraViewModel @Inject constructor(
                 runCatching { libraryRepo.runIncrementalScan() }
             }
         }
+    }
+
+    fun saveAndStartScan(selectedPaths: Set<String>? = null, useWorkManager: Boolean = true) {
+        val job = viewModelScope.launch {
+            if (selectedPaths != null) {
+                val normalized = selectedPaths.map {
+                    com.example.core.library.data.prefs.ScanSettings.displayRelativePath(it).ifBlank { it }
+                }.toSet()
+                settingsRepo.updateScanSettings { current ->
+                    val updated = current.copy(selectedFolders = normalized)
+                    playerController.filterQueueByAllowedPaths { filePath -> updated.isFolderPathAllowed(filePath) }
+                    updated
+                }
+            } else {
+                pendingFolderSaveJob?.join()
+            }
+            if (useWorkManager) {
+                LibraryScanWorker.enqueue(appContext)
+            } else {
+                runCatching { libraryRepo.runIncrementalScan() }
+            }
+        }
+        pendingFolderSaveJob = job
     }
 
     fun onSearchQueryChanged(query: String) {
@@ -451,6 +510,10 @@ class SonoraViewModel @Inject constructor(
         viewModelScope.launch { settingsRepo.setPreferLrcOverEmbedded(preferLrc) }
     }
 
+    fun setPreferSyncedLyrics(preferSynced: Boolean) {
+        viewModelScope.launch { settingsRepo.setPreferSyncedLyrics(preferSynced) }
+    }
+
     fun setPlaylistOrderIds(ids: List<Long>) {
         viewModelScope.launch { settingsRepo.setPlaylistOrderIds(ids) }
     }
@@ -500,7 +563,9 @@ class SonoraViewModel @Inject constructor(
 
     // Music source & folder mode (#5)
     fun setMusicSourceMode(mode: com.example.core.library.data.prefs.MusicSourceMode) {
-        viewModelScope.launch {
+        val prev = pendingFolderSaveJob
+        val job = viewModelScope.launch {
+            prev?.join()
             settingsRepo.updateScanSettings { current ->
                 val nextFolderMode = if (mode == com.example.core.library.data.prefs.MusicSourceMode.SELECTED_FOLDERS) {
                     FolderFilterMode.INCLUSIVE
@@ -511,12 +576,17 @@ class SonoraViewModel @Inject constructor(
                 playerController.filterQueueByAllowedPaths { path -> updated.isFolderPathAllowed(path) }
                 updated
             }
-            triggerScan()
+            if (settings.value.onboardingCompleted) {
+                LibraryScanWorker.enqueue(appContext)
+            }
         }
+        pendingFolderSaveJob = job
     }
 
     fun setFolderMode(mode: FolderFilterMode) {
-        viewModelScope.launch {
+        val prev = pendingFolderSaveJob
+        pendingFolderSaveJob = viewModelScope.launch {
+            prev?.join()
             settingsRepo.updateScanSettings { current ->
                 val updated = current.copy(folderMode = mode)
                 playerController.filterQueueByAllowedPaths { path -> updated.isFolderPathAllowed(path) }
@@ -525,17 +595,47 @@ class SonoraViewModel @Inject constructor(
         }
     }
 
-    fun toggleSelectedFolder(path: String) {
-        viewModelScope.launch {
+    fun toggleSelectedFolder(path: String, autoRescan: Boolean = true) {
+        val display = com.example.core.library.data.prefs.ScanSettings.displayRelativePath(path).ifBlank { path }
+        val key = com.example.core.library.data.prefs.ScanSettings.canonicalRelativePath(path)
+        val prev = pendingFolderSaveJob
+        pendingFolderSaveJob = viewModelScope.launch {
+            prev?.join()
             settingsRepo.updateScanSettings { current ->
-                val updatedSet = if (path in current.selectedFolders) {
-                    current.selectedFolders - path
+                val exists = current.selectedFolders.any {
+                    com.example.core.library.data.prefs.ScanSettings.canonicalRelativePath(it) == key
+                }
+                val updatedSet = if (exists) {
+                    current.selectedFolders.filterNot {
+                        com.example.core.library.data.prefs.ScanSettings.canonicalRelativePath(it) == key
+                    }.toSet()
                 } else {
-                    current.selectedFolders + path
+                    current.selectedFolders + display
                 }
                 val updated = current.copy(selectedFolders = updatedSet)
                 playerController.filterQueueByAllowedPaths { filePath -> updated.isFolderPathAllowed(filePath) }
                 updated
+            }
+            if (autoRescan && settings.value.onboardingCompleted) {
+                LibraryScanWorker.enqueue(appContext)
+            }
+        }
+    }
+
+    fun setSelectedFolders(paths: Set<String>, autoRescan: Boolean = true) {
+        val normalized = paths.map {
+            com.example.core.library.data.prefs.ScanSettings.displayRelativePath(it).ifBlank { it }
+        }.toSet()
+        val prev = pendingFolderSaveJob
+        pendingFolderSaveJob = viewModelScope.launch {
+            prev?.join()
+            settingsRepo.updateScanSettings { current ->
+                val updated = current.copy(selectedFolders = normalized)
+                playerController.filterQueueByAllowedPaths { filePath -> updated.isFolderPathAllowed(filePath) }
+                updated
+            }
+            if (autoRescan && settings.value.onboardingCompleted) {
+                LibraryScanWorker.enqueue(appContext)
             }
         }
     }

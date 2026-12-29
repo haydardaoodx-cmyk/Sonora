@@ -98,11 +98,33 @@ class LibraryRepository(
         personalDao.observeState(fingerprint)
 
     suspend fun discoverAudioFolders(): List<DiscoveredFolder> {
-        if (FileSystemMusicScanner.hasAllFilesAccess()) {
-            val direct = FileSystemMusicScanner.discoverAllMusicFolders(respectNoMedia = false)
-            if (direct.isNotEmpty()) return direct
+        val merged = linkedMapOf<String, DiscoveredFolder>()
+        val direct = if (FileSystemMusicScanner.hasAllFilesAccess()) {
+            FileSystemMusicScanner.discoverAllMusicFolders(respectNoMedia = false)
+        } else {
+            emptyList()
         }
-        return scanner.discoverAudioFolders()
+        val source = if (direct.isNotEmpty()) direct else scanner.discoverAudioFolders()
+        for (folder in source) {
+            val display = com.example.core.library.data.prefs.ScanSettings
+                .displayRelativePath(folder.folderPath)
+                .ifBlank { folder.folderPath }
+            val key = com.example.core.library.data.prefs.ScanSettings
+                .canonicalRelativePath(folder.folderPath)
+            val prev = merged[key]
+            if (prev == null) {
+                merged[key] = folder.copy(
+                    folderPath = display,
+                    folderName = display.substringAfterLast('/').ifBlank { folder.folderName }
+                )
+            } else {
+                merged[key] = prev.copy(trackCount = maxOf(prev.trackCount, folder.trackCount))
+            }
+        }
+        return merged.values.sortedWith(
+            compareByDescending<DiscoveredFolder> { it.trackCount }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.folderName }
+        )
     }
 
     suspend fun runIncrementalScan(
@@ -132,8 +154,15 @@ class LibraryRepository(
                     _scanStatus.value = ScanStatus(isScanning = true, progress = prog)
                     onProgress(prog)
                 }
-                if (fsRecords.isNotEmpty()) fsRecords to (fsNoMedia + msNoMedia)
-                else msRecords to msNoMedia
+                val emptySelection = scanSettings.musicSourceMode == com.example.core.library.data.prefs.MusicSourceMode.SELECTED_FOLDERS &&
+                    scanSettings.selectedFolders.isEmpty()
+                if (fsRecords.isNotEmpty() || emptySelection ||
+                    scanSettings.musicSourceMode == com.example.core.library.data.prefs.MusicSourceMode.SELECTED_FOLDERS
+                ) {
+                    fsRecords to (fsNoMedia + msNoMedia)
+                } else {
+                    msRecords to msNoMedia
+                }
             } else {
                 scanner.scanDeviceAudio(scanSettings) { prog ->
                     _scanStatus.value = ScanStatus(isScanning = true, progress = prog)
@@ -171,6 +200,9 @@ class LibraryRepository(
 
             _scanStatus.value = ScanStatus(isScanning = false, progress = null, lastError = null)
             com.example.core.ui.AlbumArtResolver.clearMissingCache()
+            context?.let { ctx ->
+                com.example.core.library.scanner.ArtworkCacheWorker.enqueue(ctx)
+            }
             diff.report.copy(id = reportId)
         } catch (e: Exception) {
             _scanStatus.value = ScanStatus(

@@ -35,6 +35,8 @@
 -keep class com.example.core.companion.AutomationReceiver { *; }
 -keep class com.example.core.companion.AlarmReceiver { *; }
 -keep class com.example.core.library.scanner.LibraryScanWorker { *; }
+-keep class com.example.core.library.scanner.ArtworkCacheWorker { *; }
+-keep class com.example.core.library.data.db.TrackArtCacheEntity { *; }
 
 # DataStore & Coroutines
 -keep class androidx.datastore.** { *; }

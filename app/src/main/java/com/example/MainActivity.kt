@@ -27,8 +27,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Category
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -146,7 +149,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = androidx.activity.SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         consumeIntentExtras(intent)
 
         setContent {
@@ -178,11 +190,11 @@ class MainActivity : ComponentActivity() {
                                 isDiscoveringFolders = isDiscoveringFolders,
                                 scanStatus = scanStatus,
                                 onRefreshFolders = viewModel::refreshDiscoveredFolders,
-                                onSetFolderMode = viewModel::setFolderMode,
-                                onToggleFolder = viewModel::toggleSelectedFolder,
+                                onToggleFolder = { path -> viewModel.toggleSelectedFolder(path, autoRescan = false) },
+                                onSetSelectedFolders = { paths -> viewModel.setSelectedFolders(paths, autoRescan = false) },
                                 onSetHideRecordings = viewModel::setHideRecordings,
                                 onSetHideShortClips = viewModel::setHideShortClips,
-                                onStartScan = { viewModel.triggerScan() },
+                                onStartScan = { viewModel.saveAndStartScan() },
                                 onFinish = { viewModel.completeOnboarding() },
                                 onSetMusicSourceMode = viewModel::setMusicSourceMode
                             )
@@ -309,9 +321,23 @@ fun SonoraAppShell(
     val personalStates by viewModel.hub.personalStates.collectAsStateWithLifecycle()
     val artistIndex by viewModel.artistIndex.collectAsStateWithLifecycle()
     val artworkPalette by viewModel.artworkPalette.collectAsStateWithLifecycle()
+    val artCacheMap by viewModel.artCacheMap.collectAsStateWithLifecycle()
+    val artCacheProgress by viewModel.artCacheProgress.collectAsStateWithLifecycle()
     val backupStatusMessage by viewModel.backupStatusMessage.collectAsStateWithLifecycle()
     var playerProgressProvider by remember { mutableStateOf<() -> Float>({ 0f }) }
     var playerTravelPx by remember { mutableStateOf(1f) }
+
+    // Kick off background WebP artwork & Palette caching prioritizing queue + first visible tracks.
+    LaunchedEffect(allTracks.size, playback.queue.size) {
+        if (allTracks.isNotEmpty()) {
+            val priority = buildList {
+                playback.currentItem?.trackId?.let { if (it > 0L) add(it) }
+                playback.queue.take(15).forEach { if (it.trackId > 0L) add(it.trackId) }
+                allTracks.take(30).forEach { if (it.id > 0L) add(it.id) }
+            }.distinct().toLongArray()
+            viewModel.enqueueArtworkCache(priorityTrackIds = priority, replace = false)
+        }
+    }
     val favoriteFps = remember(personalStates) {
         personalStates.filter { it.isFavorite }.mapTo(HashSet()) { it.fingerprint }
     }
@@ -445,7 +471,6 @@ fun SonoraAppShell(
         currentTrackId,
         currentItem?.contentUri,
         currentItem?.filePath,
-        settings.lyricsFolderTreeUri,
         settings.preferLrcOverEmbedded
     ) {
         val uri = currentItem?.contentUri.orEmpty()
@@ -461,7 +486,6 @@ fun SonoraAppShell(
                     contentUriString = uri,
                     filePath = path,
                     title = currentItem?.title.orEmpty(),
-                    safTreeUriString = settings.lyricsFolderTreeUri,
                     preferLrcOverEmbedded = settings.preferLrcOverEmbedded
                 )
                 bundle.synced != null || bundle.plain != null || bundle.preferred != null
@@ -641,6 +665,7 @@ fun SonoraAppShell(
             onRestoreBackupUri = viewModel::restoreBackupFromUri,
             onUpdateAudioPreferences = viewModel::updateAudioPreferences,
             onSetPreferLrcOverEmbedded = viewModel::setPreferLrcOverEmbedded,
+            onSetPreferSyncedLyrics = viewModel::setPreferSyncedLyrics,
             onReplayTour = {
                 showTourReplay = true
                 popSubScreen()
@@ -654,9 +679,9 @@ fun SonoraAppShell(
             scanStatus = scanStatus,
             onRefreshFolders = viewModel::refreshDiscoveredFolders,
             onBack = { popSubScreen() },
-            onRunScan = { viewModel.triggerScan() },
-            onSetFolderMode = viewModel::setFolderMode,
-            onToggleFolder = viewModel::toggleSelectedFolder,
+            onRunScan = { viewModel.saveAndStartScan() },
+            onToggleFolder = { path -> viewModel.toggleSelectedFolder(path, autoRescan = true) },
+            onSetSelectedFolders = { paths -> viewModel.setSelectedFolders(paths, autoRescan = true) },
             onSetHideRecordings = viewModel::setHideRecordings,
             onSetHideShortClips = viewModel::setHideShortClips,
             onRespectNoMediaChange = viewModel::setRespectNoMedia,
@@ -731,9 +756,8 @@ fun SonoraAppShell(
             onBack = { popSubScreen() },
             contentUri = currentItem?.contentUri.orEmpty(),
             filePath = currentItem?.filePath.orEmpty(),
-            lyricsFolderTreeUri = settings.lyricsFolderTreeUri,
-            onLyricsFolderSelected = viewModel::setLyricsFolderTreeUri,
-            preferLrcOverEmbedded = settings.preferLrcOverEmbedded
+            preferLrcOverEmbedded = settings.preferLrcOverEmbedded,
+            preferSyncedLyrics = settings.preferSyncedLyrics
         )
 
         AppSubScreen.ABOUT -> AboutScreen(onBack = { popSubScreen() })
@@ -743,7 +767,8 @@ fun SonoraAppShell(
                 LocalSonoraHazeState provides hazeState,
                 LocalSonoraBackdrop provides layerBackdrop,
                 LocalSonoraSky provides sky,
-                LocalSonoraSelectionOverlaySlot provides selectionOverlaySlot
+                LocalSonoraSelectionOverlaySlot provides selectionOverlaySlot,
+                com.example.core.ui.LocalArtworkCacheMap provides artCacheMap
             ) {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val useRail = maxWidth >= 600.dp
@@ -959,224 +984,261 @@ fun SonoraAppShell(
                         }
                     }
 
-                    Row(
+                    // Behind-screen layer: moves up 8%, scales to 0.92, 32dp rounded corners, 50% black scrim.
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .graphicsLayer {
+                                val p = playerProgressProvider().coerceIn(0f, 1f)
+                                if (p > 0.001f) {
+                                    translationY = -playerTravelPx * 0.08f * p
+                                    val sc = lerp(1f, 0.92f, p)
+                                    scaleX = sc
+                                    scaleY = sc
+                                    shape = RoundedCornerShape(32.dp * p)
+                                    clip = true
+                                } else {
+                                    clip = false
+                                }
+                            }
+                            .drawWithContent {
+                                drawContent()
+                                val p = playerProgressProvider().coerceIn(0f, 1f)
+                                if (p > 0.001f) {
+                                    drawRect(Color.Black.copy(alpha = 0.50f * p))
+                                }
+                            }
                     ) {
-                        if (useRail) {
-                            NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                                visibleTabs.forEach { tab ->
-                                    val selected = !isSearchOpen && activeTab == tab && entityTarget == null && activePlaylistTarget == null
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                        ) {
+                            if (useRail) {
+                                NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                                    visibleTabs.forEach { tab ->
+                                        val selected = !isSearchOpen && activeTab == tab && entityTarget == null && activePlaylistTarget == null
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = {
+                                                playlistStack = emptyList()
+                                                entityStack = emptyList()
+                                                isSearchOpen = false
+                                                activeTab = tab
+                                            },
+                                            icon = { Icon(tab.icon(selected), contentDescription = tab.label) },
+                                            label = { Text(tab.label) }
+                                        )
+                                    }
                                     NavigationRailItem(
-                                        selected = selected,
+                                        selected = isSearchOpen,
                                         onClick = {
+                                            playlistStack = emptyList()
+                                            entityStack = emptyList()
+                                            isSearchOpen = true
+                                        },
+                                        icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
+                                        label = { Text("Search") }
+                                    )
+                                }
+                            }
+
+                            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                                mainContent(Modifier.fillMaxSize())
+
+                                // Subtle compact artwork cache progress badge while background WorkManager job runs.
+                                artCacheProgress?.let { (done, total) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 8.dp, end = 12.dp)
+                                            .zIndex(80f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                progress = { (done.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Text(
+                                                text = "Art $done/$total",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (!useRail) {
+                                    SonoraFloatingBottomBar(
+                                        visibleTabs = visibleTabs,
+                                        selectedTab = activeTab,
+                                        isSearchSelected = isSearchOpen,
+                                        onSelectTab = { tab ->
                                             playlistStack = emptyList()
                                             entityStack = emptyList()
                                             isSearchOpen = false
                                             activeTab = tab
                                         },
-                                        icon = { Icon(tab.icon(selected), contentDescription = tab.label) },
-                                        label = { Text(tab.label) }
+                                        onOpenSearch = {
+                                            playlistStack = emptyList()
+                                            entityStack = emptyList()
+                                            isSearchOpen = true
+                                        },
+                                        onLongPressEditTabs = { showEditTabsSheet = true },
+                                        modifier = Modifier.align(Alignment.BottomCenter)
                                     )
                                 }
-                                NavigationRailItem(
-                                    selected = isSearchOpen,
-                                    onClick = {
-                                        playlistStack = emptyList()
-                                        entityStack = emptyList()
-                                        isSearchOpen = true
-                                    },
-                                    icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
-                                    label = { Text("Search") }
-                                )
-                            }
-                        }
 
-                        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        val p = playerProgressProvider().coerceIn(0f, 1f)
-                                        if (p > 0.001f) {
-                                            translationY = -playerTravelPx * 0.15f * p
-                                            val sc = lerp(1f, 0.95f, p)
-                                            scaleX = sc
-                                            scaleY = sc
-                                        }
-                                    }
-                                    .drawWithContent {
-                                        drawContent()
-                                        val p = playerProgressProvider().coerceIn(0f, 1f)
-                                        if (p > 0.001f) {
-                                            drawRect(Color.Black.copy(alpha = 0.40f * p))
-                                        }
-                                    }
-                            ) {
-                                mainContent(Modifier.fillMaxSize())
-                            }
-
-                            if (!useRail) {
-                                SonoraFloatingBottomBar(
-                                    visibleTabs = visibleTabs,
-                                    selectedTab = activeTab,
-                                    isSearchSelected = isSearchOpen,
-                                    onSelectTab = { tab ->
-                                        playlistStack = emptyList()
-                                        entityStack = emptyList()
-                                        isSearchOpen = false
-                                        activeTab = tab
-                                    },
-                                    onOpenSearch = {
-                                        playlistStack = emptyList()
-                                        entityStack = emptyList()
-                                        isSearchOpen = true
-                                    },
-                                    onLongPressEditTabs = { showEditTabsSheet = true },
-                                    modifier = Modifier.align(Alignment.BottomCenter)
-                                )
-                            }
-
-                            SnackbarHost(
-                                hostState = snackbarHostState,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .padding(bottom = if (playback.currentItem != null) bottomBarInset + 84.dp else bottomBarInset + 8.dp)
-                            )
-
-                            SonoraPlayerOverlay(
-                                playback = playback,
-                                particlesEnabled = settings.particlesEnabled,
-                                bottomBarInsetDp = bottomBarInset,
-                                expandRequestCounter = expandRequestCounter,
-                                collapseRequestCounter = collapseRequestCounter,
-                                queueSortOption = settings.sortOptionFor(SortListKeys.QUEUE),
-                                onQueueSortChange = { opt -> viewModel.setSortForList(SortListKeys.QUEUE, opt) },
-                                onTogglePlayPause = viewModel::togglePlayPause,
-                                onSeekTo = viewModel::seekTo,
-                                onNext = viewModel::skipNext,
-                                onPrevious = viewModel::skipPrevious,
-                                onSelectQueueIndex = viewModel::skipToQueueIndex,
-                                onMoveQueueItem = viewModel::moveQueueItem,
-                                onRemoveQueueItem = handleRemoveQueueItem,
-                                onUndoQueue = viewModel::undoLastQueueChange,
-                                onCycleShuffle = viewModel::cycleShuffle,
-                                onCycleRepeat = viewModel::cycleRepeat,
-                                onToggleFavorite = viewModel::toggleCurrentFavorite,
-                                onAccentColor = viewModel::setAlbumArtAccent,
-                                onOpenLyrics = { pushSubScreen(AppSubScreen.LYRICS) },
-                                onLocateFile = { item ->
-                                    val path = item.filePath.ifBlank { item.title }
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar(
-                                            message = "File: $path",
-                                            duration = SnackbarDuration.Long
-                                        )
-                                    }
-                                },
-                                onOpenSleepTimer = { showSleepTimerSheet = true },
-                                onOpenAudioEngine = { pushSubScreen(AppSubScreen.AUDIO_ENGINE) },
-                                modifier = Modifier.fillMaxSize(),
-                                onSetRepeatMode = viewModel::setRepeatMode,
-                                onSetRepeatNCount = viewModel::setRepeatNCount,
-                                onSetLoopA = viewModel::setLoopPointA,
-                                onSetLoopB = viewModel::setLoopPointB,
-                                onClearLoop = viewModel::clearAbLoop,
-                                trackStats = trackStats,
-                                trackPlayEvents = trackPlayEvents,
-                                trackRating = currentRatingStars,
-                                trackBookmarks = trackBookmarks,
-                                allTags = allTags,
-                                assignedTagIds = assignedTagIds,
-                                allMoods = allMoods,
-                                assignedMoodIds = assignedMoodIds,
-                                trackNotes = trackNotes,
-                                trackGenre = currentTrackEntity?.genre.orEmpty(),
-                                trackComposer = currentTrackEntity?.composer.orEmpty(),
-                                lyricSnippet = currentLyrics?.lrcContent?.lineSequence()
-                                    ?.map { it.replace(Regex("\\[[^\\]]*]"), "").trim() }
-                                    ?.firstOrNull { it.isNotBlank() },
-                                onSetRating = { stars -> viewModel.setTrackRating(currentFingerprint, stars) },
-                                onAddBookmark = { pos, note -> viewModel.addBookmark(currentFingerprint, pos, note) },
-                                onDeleteBookmark = viewModel::deleteBookmark,
-                                onToggleTag = { tagId ->
-                                    viewModel.toggleTrackTag(currentFingerprint, tagId, tagId in assignedTagIds)
-                                },
-                                onCreateTag = { name -> viewModel.createTagAndAttach(currentFingerprint, name) },
-                                onToggleMood = { moodId ->
-                                    viewModel.toggleTrackMood(currentFingerprint, moodId, moodId in assignedMoodIds)
-                                },
-                                onAddNote = { body, ts -> viewModel.addTrackNote(currentFingerprint, body, ts) },
-                                onDeleteNote = viewModel::deleteNote,
-                                onOpenBackup = {
-                                    scope.launch {
-                                        val json = viewModel.hub.buildBackupJson(settings.themeConfig)
-                                        clipboard.setText(AnnotatedString(json))
-                                        snackbarHostState.showSnackbar("Backup JSON copied to clipboard")
-                                    }
-                                },
-                                onOpenArtist = openArtistSmart,
-                                onOpenAlbum = { album -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.ALBUM, album)) },
-                                onOpenYear = { year -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.YEAR, year.toString())) },
-                                onOpenGenre = openGenreSmart,
-                                onOpenComposer = openComposerSmart,
-                                onOpenMood = { mood -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.MOOD, mood)) },
-                                onSelectNowPlayingDesign = { d -> viewModel.updateThemeConfig { it.copy(nowPlayingDesign = d) } },
-                                hasLyrics = currentHasLyrics,
-                                artworkPalette = artworkPalette,
-                                onTransitionStateChanged = { provider, travelPx ->
-                                    playerProgressProvider = provider
-                                    playerTravelPx = travelPx
-                                },
-                                onCycleAbLoop = viewModel::cycleAbLoop,
-                                onOpenFolder = { filePath ->
-                                    val folder = filePath.substringBeforeLast('/', missingDelimiterValue = "")
-                                    if (folder.isNotBlank()) {
-                                        playlistStack = emptyList()
-                                        pushEntity(EntityPageTarget(EntityKind.FOLDER, folder))
-                                    }
-                                },
-                                onPlayNextCurrent = { qi ->
-                                    allTracks.firstOrNull { it.id == qi.trackId }?.let(handlePlayNext)
-                                },
-                                onAddToQueueCurrent = { qi ->
-                                    allTracks.firstOrNull { it.id == qi.trackId }?.let(handleAddToQueue)
-                                },
-                                onAddToPlaylistCurrent = { qi ->
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Open Playlists to add \"${qi.title}\"")
-                                    }
-                                },
-                                onDeleteCurrentTrack = { qi ->
-                                    viewModel.removeQueueItem(playback.currentIndex)
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Removed \"${qi.title}\" from queue")
-                                    }
-                                }
-                            )
-
-                            // #2: Single non-interactive ambient effect layer drawn ABOVE all other layers
-                            if (settings.particlesEnabled) {
-                                com.example.core.designsystem.SonoraAmbientParticles(
-                                    enabled = true,
+                                SnackbarHost(
+                                    hostState = snackbarHostState,
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .zIndex(300f)
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .padding(bottom = if (playback.currentItem != null) bottomBarInset + 84.dp else bottomBarInset + 8.dp)
                                 )
-                            }
 
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .padding(bottom = if (playback.currentItem != null) bottomBarInset + 84.dp else bottomBarInset + 8.dp)
-                                    .zIndex(90f)
-                            ) {
-                                selectionOverlaySlot.value?.invoke()
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .padding(bottom = if (playback.currentItem != null) bottomBarInset + 84.dp else bottomBarInset + 8.dp)
+                                        .zIndex(90f)
+                                ) {
+                                    selectionOverlaySlot.value?.invoke()
+                                }
                             }
                         }
+                    }
+
+                    // TRUE FULL-SCREEN Now Playing layer — sits ABOVE top bar, mini player, bottom bar, rail, and system bar insets.
+                    SonoraPlayerOverlay(
+                        playback = playback,
+                        particlesEnabled = settings.particlesEnabled,
+                        bottomBarInsetDp = bottomBarInset,
+                        expandRequestCounter = expandRequestCounter,
+                        collapseRequestCounter = collapseRequestCounter,
+                        queueSortOption = settings.sortOptionFor(SortListKeys.QUEUE),
+                        onQueueSortChange = { opt -> viewModel.setSortForList(SortListKeys.QUEUE, opt) },
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSeekTo = viewModel::seekTo,
+                        onNext = viewModel::skipNext,
+                        onPrevious = viewModel::skipPrevious,
+                        onSelectQueueIndex = viewModel::skipToQueueIndex,
+                        onMoveQueueItem = viewModel::moveQueueItem,
+                        onRemoveQueueItem = handleRemoveQueueItem,
+                        onUndoQueue = viewModel::undoLastQueueChange,
+                        onCycleShuffle = viewModel::cycleShuffle,
+                        onCycleRepeat = viewModel::cycleRepeat,
+                        onToggleFavorite = viewModel::toggleCurrentFavorite,
+                        onAccentColor = viewModel::setAlbumArtAccent,
+                        onOpenLyrics = { pushSubScreen(AppSubScreen.LYRICS) },
+                        onLocateFile = { item ->
+                            val path = item.filePath.ifBlank { item.title }
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    message = "File: $path",
+                                    duration = SnackbarDuration.Long
+                                )
+                            }
+                        },
+                        onOpenSleepTimer = { showSleepTimerSheet = true },
+                        onOpenAudioEngine = { pushSubScreen(AppSubScreen.AUDIO_ENGINE) },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(200f),
+                        onSetRepeatMode = viewModel::setRepeatMode,
+                        onSetRepeatNCount = viewModel::setRepeatNCount,
+                        onSetLoopA = viewModel::setLoopPointA,
+                        onSetLoopB = viewModel::setLoopPointB,
+                        onClearLoop = viewModel::clearAbLoop,
+                        trackStats = trackStats,
+                        trackPlayEvents = trackPlayEvents,
+                        trackRating = currentRatingStars,
+                        trackBookmarks = trackBookmarks,
+                        allTags = allTags,
+                        assignedTagIds = assignedTagIds,
+                        allMoods = allMoods,
+                        assignedMoodIds = assignedMoodIds,
+                        trackNotes = trackNotes,
+                        trackGenre = currentTrackEntity?.genre.orEmpty(),
+                        trackComposer = currentTrackEntity?.composer.orEmpty(),
+                        lyricSnippet = currentLyrics?.lrcContent?.lineSequence()
+                            ?.map { it.replace(Regex("\\[[^\\]]*]"), "").trim() }
+                            ?.firstOrNull { it.isNotBlank() },
+                        onSetRating = { stars -> viewModel.setTrackRating(currentFingerprint, stars) },
+                        onAddBookmark = { pos, note -> viewModel.addBookmark(currentFingerprint, pos, note) },
+                        onDeleteBookmark = viewModel::deleteBookmark,
+                        onToggleTag = { tagId ->
+                            viewModel.toggleTrackTag(currentFingerprint, tagId, tagId in assignedTagIds)
+                        },
+                        onCreateTag = { name -> viewModel.createTagAndAttach(currentFingerprint, name) },
+                        onToggleMood = { moodId ->
+                            viewModel.toggleTrackMood(currentFingerprint, moodId, moodId in assignedMoodIds)
+                        },
+                        onAddNote = { body, ts -> viewModel.addTrackNote(currentFingerprint, body, ts) },
+                        onDeleteNote = viewModel::deleteNote,
+                        onOpenBackup = {
+                            scope.launch {
+                                val json = viewModel.hub.buildBackupJson(settings.themeConfig)
+                                clipboard.setText(AnnotatedString(json))
+                                snackbarHostState.showSnackbar("Backup JSON copied to clipboard")
+                            }
+                        },
+                        onOpenArtist = openArtistSmart,
+                        onOpenAlbum = { album -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.ALBUM, album)) },
+                        onOpenYear = { year -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.YEAR, year.toString())) },
+                        onOpenGenre = openGenreSmart,
+                        onOpenComposer = openComposerSmart,
+                        onOpenMood = { mood -> playlistStack = emptyList(); pushEntity(EntityPageTarget(EntityKind.MOOD, mood)) },
+                        onSelectNowPlayingDesign = { d -> viewModel.updateThemeConfig { it.copy(nowPlayingDesign = d) } },
+                        hasLyrics = currentHasLyrics,
+                        artworkPalette = artworkPalette,
+                        onTransitionStateChanged = { provider, travelPx ->
+                            playerProgressProvider = provider
+                            playerTravelPx = travelPx
+                        },
+                        onCycleAbLoop = viewModel::cycleAbLoop,
+                        onOpenFolder = { filePath ->
+                            val folder = filePath.substringBeforeLast('/', missingDelimiterValue = "")
+                            if (folder.isNotBlank()) {
+                                playlistStack = emptyList()
+                                pushEntity(EntityPageTarget(EntityKind.FOLDER, folder))
+                            }
+                        },
+                        onPlayNextCurrent = { qi ->
+                            allTracks.firstOrNull { it.id == qi.trackId }?.let(handlePlayNext)
+                        },
+                        onAddToQueueCurrent = { qi ->
+                            allTracks.firstOrNull { it.id == qi.trackId }?.let(handleAddToQueue)
+                        },
+                        onAddToPlaylistCurrent = { qi ->
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Open Playlists to add \"${qi.title}\"")
+                            }
+                        },
+                        onDeleteCurrentTrack = { qi ->
+                            viewModel.removeQueueItem(playback.currentIndex)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Removed \"${qi.title}\" from queue")
+                            }
+                        }
+                    )
+
+                    // Single non-interactive ambient effect layer drawn ABOVE all other layers
+                    if (settings.particlesEnabled) {
+                        com.example.core.designsystem.SonoraAmbientParticles(
+                            enabled = true,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(300f)
+                        )
                     }
                 }
             }

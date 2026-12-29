@@ -217,7 +217,7 @@ fun StatsAndBackupScreen(
                     }
                     if (stats.topArtists.isNotEmpty()) {
                         item { Text("Top Artists Recap", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-                        items(stats.topArtists.take(5)) { item ->
+                        items(stats.topArtists.take(5), key = { "artist_${it.label}" }) { item ->
                             val max = stats.topArtists.first().count.coerceAtLeast(1)
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(Modifier.fillMaxWidth()) {
@@ -230,7 +230,7 @@ fun StatsAndBackupScreen(
                     }
                     if (stats.formatBreakdown.isNotEmpty()) {
                         item { Text("Format Breakdown", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-                        items(stats.formatBreakdown) { fmt ->
+                        items(stats.formatBreakdown, key = { "fmt_${it.label}" }) { fmt ->
                             Row(Modifier.fillMaxWidth()) {
                                 Text(fmt.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                 Text("${fmt.count} plays", style = MaterialTheme.typography.labelSmall)

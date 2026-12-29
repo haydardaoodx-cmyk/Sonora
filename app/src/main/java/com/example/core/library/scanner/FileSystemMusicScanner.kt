@@ -2,6 +2,7 @@ package com.example.core.library.scanner
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -62,13 +63,20 @@ object FileSystemMusicScanner {
         val root = storageRoot()
         if (!root.exists() || !root.canRead()) return@withContext emptyList()
 
-        val counts = linkedMapOf<String, Int>()
+        val counts = linkedMapOf<String, Pair<String, Int>>()
         walkDirectories(root, respectNoMedia) { dir, audioFiles ->
             if (audioFiles.isNotEmpty()) {
-                counts[dir.absolutePath] = audioFiles.size
+                val rel = ScanSettings.displayRelativePath(dir.absolutePath).ifBlank { dir.name }
+                val key = ScanSettings.canonicalRelativePath(dir.absolutePath)
+                val prev = counts[key]
+                if (prev == null) {
+                    counts[key] = rel to audioFiles.size
+                } else {
+                    counts[key] = prev.first to (prev.second + audioFiles.size)
+                }
             }
         }
-        counts.entries
+        counts.values
             .map { (path, count) ->
                 DiscoveredFolder(
                     folderPath = path,
@@ -171,12 +179,15 @@ object FileSystemMusicScanner {
 
         val discoveredFiles = ArrayList<File>(512)
         val noMediaFolders = HashSet<String>()
+        val newFilesForMediaScanner = ArrayList<String>()
 
         walkDirectories(root, respectNoMedia = false) { dir, audioFiles ->
             if (File(dir, ".nomedia").exists()) {
                 noMediaFolders.add(dir.absolutePath)
             }
-            discoveredFiles.addAll(audioFiles)
+            if (audioFiles.isNotEmpty() && settings.isFolderPathAllowed(dir.absolutePath)) {
+                discoveredFiles.addAll(audioFiles)
+            }
         }
 
         val total = discoveredFiles.size
@@ -189,8 +200,14 @@ object FileSystemMusicScanner {
             val pathKey = normalizePathKey(path)
             val existing = existingByPath[pathKey]
             val msHint = mediaStoreHintsByPath[pathKey]
+            if (msHint == null) {
+                newFilesForMediaScanner.add(path)
+            }
             val folderPath = file.parent ?: ""
-            val folderName = folderPath.substringAfterLast('/').ifBlank { "Music" }
+            val displayFolder = ScanSettings.displayRelativePath(folderPath).ifBlank {
+                folderPath.substringAfterLast('/').ifBlank { "Music" }
+            }
+            val folderName = displayFolder.substringAfterLast('/').ifBlank { "Music" }
             val ext = file.extension.lowercase()
             val sizeBytes = file.length().coerceAtLeast(0L)
             val modifiedMs = file.lastModified().coerceAtLeast(0L)
@@ -225,7 +242,7 @@ object FileSystemMusicScanner {
                     bitrateKbps = existing.bitrateKbps,
                     sampleRateHz = existing.sampleRateHz,
                     bitDepth = existing.bitDepth,
-                    folderPath = folderPath,
+                    folderPath = displayFolder,
                     folderName = folderName,
                     filePath = path,
                     dateAddedEpochSec = existing.dateAddedEpochSec,
@@ -237,7 +254,7 @@ object FileSystemMusicScanner {
                 extractRecordFromFile(
                     file = file,
                     ext = ext,
-                    folderPath = folderPath,
+                    folderPath = displayFolder,
                     folderName = folderName,
                     sizeBytes = sizeBytes,
                     modifiedMs = modifiedMs,
@@ -249,7 +266,18 @@ object FileSystemMusicScanner {
             records.add(record)
             val count = idx + 1
             if (count == 1 || count == total || count % 25 == 0) {
-                onProgress(ScanProgress(scanned = count, total = total, currentLabel = record.title))
+                onProgress(ScanProgress(scanned = count, total = total, currentLabel = displayFolder))
+            }
+        }
+
+        if (newFilesForMediaScanner.isNotEmpty()) {
+            runCatching {
+                MediaScannerConnection.scanFile(
+                    context,
+                    newFilesForMediaScanner.toTypedArray(),
+                    null,
+                    null
+                )
             }
         }
 
@@ -257,6 +285,8 @@ object FileSystemMusicScanner {
         val normalizedNoMedia = buildSet {
             for (dir in noMediaFolders) {
                 add(dir)
+                val rel = ScanSettings.canonicalRelativePath(dir)
+                if (rel.isNotBlank()) add(rel)
                 if (dir.startsWith(extRootPrefix)) {
                     add(dir.removePrefix(extRootPrefix))
                 }
@@ -458,5 +488,5 @@ object FileSystemMusicScanner {
     }
 
     fun normalizePathKey(path: String): String =
-        path.trim().replace('\\', '/').trimEnd('/').lowercase()
+        ScanSettings.canonicalRelativePath(path)
 }

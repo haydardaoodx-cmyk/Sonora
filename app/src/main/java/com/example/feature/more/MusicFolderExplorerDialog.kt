@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.segmentedCardShape
+import com.example.core.library.data.prefs.ScanSettings
 import com.example.core.library.scanner.ExplorerFolderEntry
 import com.example.core.library.scanner.FileSystemMusicScanner
 
@@ -158,7 +159,7 @@ fun MusicFolderExplorerSheet(
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = if (isInclusiveMode) "Check folders to include" else "Check folders to exclude",
+                            text = "Tick folders to scan (includes subfolders)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -292,14 +293,19 @@ fun MusicFolderExplorerSheet(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             itemsIndexed(list, key = { _, e -> e.path }) { idx, entry ->
-                                val isChecked = entry.path in selectedFolders
+                                val relDisplay = ScanSettings.displayRelativePath(entry.path).ifBlank { entry.path }
+                                val entryKey = ScanSettings.canonicalRelativePath(entry.path)
+                                val isChecked = selectedFolders.any { sel ->
+                                    val sk = ScanSettings.canonicalRelativePath(sel)
+                                    sk.isNotBlank() && (entryKey == sk || entryKey.startsWith("$sk/"))
+                                }
                                 Surface(
                                     shape = segmentedCardShape(idx, list.size, 20.dp, 6.dp),
                                     color = if (isChecked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                                     else MaterialTheme.colorScheme.surfaceContainer,
                                     onClick = {
                                         if (entry.hasMusicSubfolders) currentPath = entry.path
-                                        else onToggleFolder(entry.path)
+                                        else onToggleFolder(relDisplay)
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -312,7 +318,7 @@ fun MusicFolderExplorerSheet(
                                     ) {
                                         Checkbox(
                                             checked = isChecked,
-                                            onCheckedChange = { onToggleFolder(entry.path) }
+                                            onCheckedChange = { onToggleFolder(relDisplay) }
                                         )
                                         Icon(
                                             imageVector = if (entry.hasMusicSubfolders) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,

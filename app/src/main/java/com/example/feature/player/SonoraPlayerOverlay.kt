@@ -2,7 +2,7 @@ package com.example.feature.player
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,7 +81,9 @@ import com.example.core.library.data.db.PlayEventEntity
 import com.example.core.library.data.db.TagEntity
 import com.example.core.library.data.db.TrackPlayStatsSummary
 import com.example.core.library.sorting.ListSortOption
+import com.example.core.ui.ArtworkDiskCache
 import com.example.core.ui.ArtworkPreloader
+import com.example.core.ui.LocalArtworkCacheMap
 import com.example.core.ui.SonoraArtwork
 import com.example.core.ui.squishyPress
 import com.example.feature.more.NowPlayingDesignsSheet
@@ -183,16 +188,43 @@ fun SonoraPlayerOverlay(
     val tokens = SonoraTheme.tokens
     val config = tokens.themeConfig
 
-    // Preload prev/current/next covers at display size + Palette off the main thread
-    LaunchedEffect(playback.currentIndex, playback.queue.size) {
+    val cacheMap = LocalArtworkCacheMap.current
+    var displayedPage by remember { mutableIntStateOf(playback.currentIndex) }
+    LaunchedEffect(playback.queue.size) {
+        if (playback.queue.isNotEmpty() && displayedPage !in playback.queue.indices) {
+            displayedPage = playback.currentIndex.coerceIn(0, playback.queue.lastIndex)
+        }
+    }
+    val displayedItem = playback.queue.getOrNull(displayedPage) ?: currentItem
+    val displayedPalette = remember(displayedItem.trackId, displayedItem.lastModifiedMs, displayedItem.sizeBytes, cacheMap, artworkPalette, tokens.accentSeedColor) {
+        val cached = cacheMap[displayedItem.trackId]?.takeIf {
+            it.matchesFile(displayedItem.lastModifiedMs, displayedItem.sizeBytes) ||
+                (displayedItem.lastModifiedMs == 0L && displayedItem.sizeBytes == 0L)
+        }
+        when {
+            cached != null && cached.hasArt -> cached.toArtworkPalette(tokens.accentSeedColor)
+            cached != null && !cached.hasArt -> SonoraArtworkPalette.fromAccent(tokens.accentSeedColor)
+            displayedItem.trackId == currentItem.trackId -> artworkPalette
+            else -> SonoraArtworkPalette.fromAccent(tokens.accentSeedColor)
+        }
+    }
+    val displayedAccent = remember(displayedPalette, tokens.accentSeedColor) {
+        if (displayedPalette != null && displayedPalette.isFromArtwork) displayedPalette.vibrant
+        else tokens.accentSeedColor
+    }
+
+    // Preload prev/current/next covers at 1080px WebP resolution off the main thread.
+    LaunchedEffect(playback.currentIndex, playback.queue.size, cacheMap.size) {
         if (playback.queue.isNotEmpty()) {
             ArtworkPreloader.preloadNeighbors(
                 context = context,
                 items = playback.queue.map { Triple(it.contentUri, it.filePath, it.albumId) },
                 currentIndex = playback.currentIndex,
-                nowPlayingPx = 720,
+                nowPlayingPx = ArtworkDiskCache.COVER_MAX_PX,
                 songIds = playback.queue.map { it.trackId },
                 modifiedTimes = playback.queue.map { it.lastModifiedMs },
+                sizeBytesList = playback.queue.map { it.sizeBytes },
+                cacheMap = cacheMap,
                 fallbackAccent = tokens.accentSeedColor
             )
         }
@@ -204,14 +236,28 @@ fun SonoraPlayerOverlay(
             initialValue = PlayerSheetValue.COLLAPSED,
             positionalThreshold = { dist: Float -> dist * 0.28f },
             velocityThreshold = { with(density) { 125.dp.toPx() } },
-            // No-bounce spring with short tail so controls feel instant and never oscillate
+            // Requested spring both ways: dampingRatio = 0.75, stiffness = 380.
             snapAnimationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium,
-                visibilityThreshold = 1f
+                dampingRatio = 0.75f,
+                stiffness = 380f,
+                visibilityThreshold = 0.5f
             ),
             decayAnimationSpec = decay
         )
+    }
+    val miniBounce = remember { Animatable(1f) }
+    var wasExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(draggableState.currentValue) {
+        if (draggableState.currentValue == PlayerSheetValue.EXPANDED) {
+            wasExpanded = true
+        } else if (wasExpanded && draggableState.currentValue == PlayerSheetValue.COLLAPSED) {
+            wasExpanded = false
+            miniBounce.snapTo(1.04f)
+            miniBounce.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f)
+            )
+        }
     }
 
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -325,10 +371,12 @@ fun SonoraPlayerOverlay(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val fullHeightDp = maxHeight
         val fullHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val miniHeightDp = 70.dp
         val miniHeightPx = with(density) { miniHeightDp.toPx() }
-        val miniBottomOffsetPx = with(density) { (bottomBarInsetDp + 6.dp).toPx() }
+        val miniBottomOffsetPx = with(density) { (bottomBarInsetDp + navBarBottomDp + 6.dp).toPx() }
         val miniTopPx = (fullHeightPx - miniBottomOffsetPx - miniHeightPx).coerceAtLeast(1f)
         val corner28Px = with(density) { 28.dp.toPx() }
 
@@ -341,12 +389,22 @@ fun SonoraPlayerOverlay(
             )
         }
 
-        // Single normalized progress value (0 = collapsed, 1 = expanded) read strictly in draw/graphicsLayer
-        val progressProvider: () -> Float = remember(draggableState, miniTopPx) {
+        // Unclamped raw progress allows spring overshoot (dampingRatio 0.75) to breathe past 0/1.
+        val rawProgressProvider: () -> Float = remember(draggableState, miniTopPx) {
             {
                 val off = if (draggableState.offset.isNaN()) miniTopPx else draggableState.offset
-                (1f - (off / miniTopPx)).coerceIn(0f, 1f)
+                1f - (off / miniTopPx)
             }
+        }
+        // Clamped normalized progress (0 = collapsed, 1 = expanded) for corners/alpha/parallax/scrim.
+        val progressProvider: () -> Float = remember(rawProgressProvider) {
+            { rawProgressProvider().coerceIn(0f, 1f) }
+        }
+        val coverEntranceScaleProvider: () -> Float = remember(progressProvider) {
+            { lerp(0.85f, 1f, progressProvider()) }
+        }
+        val controlsEntryProvider: () -> Float = remember(progressProvider) {
+            { ((progressProvider() - 0.4f) / 0.6f).coerceIn(0f, 1f) }
         }
 
         DisposableEffect(progressProvider, miniTopPx) {
@@ -354,7 +412,7 @@ fun SonoraPlayerOverlay(
             onDispose { onTransitionStateChanged({ 0f }, 1f) }
         }
 
-        // Controls unlock immediately at 80% open (never wait for spring tail to finish!)
+        // Controls unlock immediately at 80% open.
         val controlsEnabled by remember {
             derivedStateOf { progressProvider() >= 0.80f }
         }
@@ -372,7 +430,7 @@ fun SonoraPlayerOverlay(
         val miniArtShape = remember(config.shapes) { config.shapes.miniPlayerArtShape() }
         val miniPillShape = remember { RoundedCornerShape(28.dp) }
 
-        // Invisible touch blocker once >=80% open so background/mini player never receive stray touches
+        // Invisible touch blocker once >=80% open so nothing behind receives stray touches.
         if (blockBehindTouches) {
             Box(
                 modifier = Modifier
@@ -387,41 +445,49 @@ fun SonoraPlayerOverlay(
             )
         }
 
-        // FULL-SCREEN NOW PLAYING LAYER (pre-composed so opening is instant, zero mid-drag hitch!)
-        // Starts at exact miniPlayer Y, slides up via graphicsLayer, fades 0→1 in first 30%, corners 28dp→0dp.
+        // FULL-SCREEN NOW PLAYING LAYER — true edge-to-edge above top bar, mini player, and bottom bar.
+        // Background extends 80dp below screen so spring overshoot (0.75) never exposes a gap.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val p = progressProvider()
-                    translationY = lerp(miniTopPx, 0f, p)
-                    alpha = (p / 0.30f).coerceIn(0f, 1f)
-                    val corner = lerp(corner28Px, 0f, p)
-                    shape = RoundedCornerShape(
-                        topStart = corner,
-                        topEnd = corner,
-                        bottomEnd = 0f,
-                        bottomStart = 0f
-                    )
-                    clip = true
+                    val rawP = rawProgressProvider()
+                    val p = rawP.coerceIn(0f, 1f)
+                    translationY = lerp(miniTopPx, 0f, rawP)
+                    alpha = (p / 0.28f).coerceIn(0f, 1f)
+                    if (p < 0.995f) {
+                        val corner = lerp(corner28Px, 0f, p)
+                        shape = RoundedCornerShape(
+                            topStart = corner,
+                            topEnd = corner,
+                            bottomEnd = 0f,
+                            bottomStart = 0f
+                        )
+                        clip = true
+                    } else {
+                        clip = false
+                    }
                 }
                 .anchoredDraggable(
                     state = draggableState,
                     orientation = Orientation.Vertical
                 )
         ) {
-            // Animated artwork-driven background (13 styles)
+            // Animated background extends 80dp below screen to cover spring bounce overshoot.
             SonoraAnimatedBackground(
                 style = config.backgroundStyle,
                 intensity = config.backgroundIntensity,
                 speed = config.backgroundSpeed,
-                artUri = currentItem.contentUri,
-                artFilePath = currentItem.filePath,
-                artAlbumId = currentItem.albumId,
-                artworkPalette = artworkPalette,
+                artUri = displayedItem.contentUri,
+                artFilePath = displayedItem.filePath,
+                artAlbumId = displayedItem.albumId,
+                artworkPalette = displayedPalette,
                 isPlaying = playback.playWhenReady,
                 active = bgAnimActive,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(fullHeightDp + 80.dp)
             )
 
             val callbacks = remember(
@@ -471,7 +537,11 @@ fun SonoraPlayerOverlay(
                 trackGenre,
                 heartBurstCounter,
                 rippleCounter,
-                currentItem.instanceId
+                playback.queue,
+                playback.currentIndex,
+                displayedAccent,
+                coverEntranceScaleProvider,
+                controlsEntryProvider
             ) {
                 NowPlayingStageContext(
                     controlsEnabled = controlsEnabled,
@@ -481,6 +551,13 @@ fun SonoraPlayerOverlay(
                     genre = trackGenre,
                     heartBurstCounter = heartBurstCounter,
                     rippleCounter = rippleCounter,
+                    queue = playback.queue,
+                    currentQueueIndex = playback.currentIndex,
+                    displayAccentColor = displayedAccent,
+                    onSelectQueueIndex = onSelectQueueIndex,
+                    onDisplayedPageChanged = { page -> displayedPage = page },
+                    coverEntranceScaleProvider = coverEntranceScaleProvider,
+                    controlsEntryProvider = controlsEntryProvider,
                     onArtAction = handleArtAction,
                     onSwipeNext = onNext,
                     onSwipePrev = onPrevious
@@ -491,7 +568,7 @@ fun SonoraPlayerOverlay(
                 NowPlayingDesignStage(
                     design = config.nowPlayingDesign,
                     playback = playback,
-                    currentItem = currentItem,
+                    currentItem = displayedItem,
                     forwardDirection = playback.lastTransitionForward,
                     lyricSnippet = lyricSnippet,
                     cb = callbacks,
@@ -526,6 +603,9 @@ fun SonoraPlayerOverlay(
                     val p = progressProvider()
                     translationY = miniTopPx
                     alpha = (1f - (p / 0.30f)).coerceIn(0f, 1f)
+                    val b = miniBounce.value
+                    scaleX = b
+                    scaleY = b
                 }
                 .sonoraGlass(
                     shape = miniPillShape,
@@ -554,9 +634,12 @@ fun SonoraPlayerOverlay(
                     filePath = currentItem.filePath,
                     albumId = currentItem.albumId,
                     contentDescription = currentItem.title,
+                    songId = currentItem.trackId,
+                    lastModifiedMs = currentItem.lastModifiedMs,
+                    sizeBytes = currentItem.sizeBytes,
                     shape = miniArtShape,
                     iconSize = 20.dp,
-                    maxDecodePx = 180,
+                    maxDecodePx = ArtworkDiskCache.THUMB_MAX_PX,
                     modifier = Modifier.size(50.dp)
                 )
                 Column(

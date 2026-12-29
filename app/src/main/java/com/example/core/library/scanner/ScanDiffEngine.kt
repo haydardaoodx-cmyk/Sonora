@@ -286,7 +286,7 @@ object ScanDiffEngine {
     )
 
     private fun normalizePath(path: String): String =
-        path.replace('\\', '/').trimEnd('/').lowercase()
+        ScanSettings.canonicalRelativePath(path)
 }
 
 enum class FilterOutcome {

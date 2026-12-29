@@ -9,7 +9,9 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -265,30 +267,37 @@ fun SonoraAnimatedBackground(
         else SonoraArtworkPalette.fromAccent(tokens.accentSeedColor)
     }
 
-    // Dark base in dark mode, airy light tonal base in light mode (#6)
+    // Dark base strictly in tone 6..12; light mode gets airy tonal base.
     val targetBase = remember(palette, isDark) {
-        if (isDark) SonoraColorEngine.toneColor(palette.dominant, tone = 11f, chromaScale = 0.42f)
-        else SonoraColorEngine.toneColor(palette.dominant, tone = 88f, chromaScale = 0.34f)
+        if (isDark) SonoraColorEngine.toneColor(palette.dominant, tone = 9f, chromaScale = 0.36f)
+        else SonoraColorEngine.toneColor(palette.dominant, tone = 89f, chromaScale = 0.32f)
     }
     val targetC1 = remember(palette, isDark) {
-        if (isDark) SonoraColorEngine.toneColor(palette.vibrant, tone = 36f, chromaScale = 0.95f)
-        else SonoraColorEngine.toneColor(palette.vibrant, tone = 72f, chromaScale = 0.72f)
+        if (isDark) SonoraColorEngine.toneColor(palette.vibrant, tone = 28f, chromaScale = 0.85f)
+        else SonoraColorEngine.toneColor(palette.vibrant, tone = 74f, chromaScale = 0.72f)
     }
     val targetC2 = remember(palette, isDark) {
-        if (isDark) SonoraColorEngine.toneColor(palette.lightVibrant, tone = 44f, chromaScale = 0.85f)
-        else SonoraColorEngine.toneColor(palette.lightVibrant, tone = 79f, chromaScale = 0.65f)
+        if (isDark) SonoraColorEngine.toneColor(palette.lightVibrant, tone = 34f, chromaScale = 0.78f)
+        else SonoraColorEngine.toneColor(palette.lightVibrant, tone = 80f, chromaScale = 0.65f)
     }
     val targetC3 = remember(palette, isDark) {
-        if (isDark) SonoraColorEngine.toneColor(palette.darkVibrant, tone = 24f, chromaScale = 0.82f)
-        else SonoraColorEngine.toneColor(palette.muted, tone = 68f, chromaScale = 0.58f)
+        if (isDark) SonoraColorEngine.toneColor(palette.darkVibrant, tone = 19f, chromaScale = 0.74f)
+        else SonoraColorEngine.toneColor(palette.muted, tone = 70f, chromaScale = 0.58f)
     }
     val targetC4 = remember(palette, isDark) {
-        if (isDark) SonoraColorEngine.toneColor(palette.muted, tone = 30f, chromaScale = 0.68f)
+        if (isDark) SonoraColorEngine.toneColor(palette.muted, tone = 24f, chromaScale = 0.62f)
         else SonoraColorEngine.toneColor(palette.lightMuted, tone = 84f, chromaScale = 0.46f)
     }
 
-    // 800ms smooth color crossfade between tracks
-    val animSpec = if (reduceMotion) tween<Color>(0) else tween<Color>(800)
+    // Dim artwork and light layers by ~45% in dark mode; keep bright & airy in light mode.
+    val darkDim = if (isDark) 0.55f else 1.0f
+    val effectiveIntensity = clampedIntensity * darkDim
+
+    // Update instantly when light/dark theme flips; smoothly crossfade 800ms between tracks.
+    var prevIsDark by remember { mutableStateOf(isDark) }
+    val themeJustChanged = prevIsDark != isDark
+    SideEffect { prevIsDark = isDark }
+    val animSpec = if (reduceMotion || themeJustChanged) snap<Color>() else tween<Color>(800)
     val baseColor by animateColorAsState(targetBase, animSpec, label = "np_bg_base")
     val c1 by animateColorAsState(targetC1, animSpec, label = "np_bg_c1")
     val c2 by animateColorAsState(targetC2, animSpec, label = "np_bg_c2")
@@ -309,7 +318,7 @@ fun SonoraAnimatedBackground(
                 val w = size.width
                 val h = size.height
                 val screenBlend = if (isDark) BlendMode.Screen else BlendMode.SrcOver
-                val alphaBoost = (0.42f + clampedIntensity * 0.44f).coerceIn(0.25f, 0.86f)
+                val alphaBoost = ((0.42f + clampedIntensity * 0.44f) * darkDim).coerceIn(0.18f, 0.86f)
                 val blobs = listOf(
                     Triple(Offset(w * (0.24f + 0.22f * sin(t * 0.26f)), h * (0.22f + 0.16f * cos(t * 0.19f))), c1, maxOf(w, h) * 0.62f),
                     Triple(Offset(w * (0.78f + 0.18f * cos(t * 0.21f)), h * (0.34f + 0.20f * sin(t * 0.16f))), c2, maxOf(w, h) * 0.56f),
@@ -362,13 +371,13 @@ fun SonoraAnimatedBackground(
                                 scaleY = z
                                 translationX = 18f * sin(t * 0.15f)
                                 translationY = 14f * cos(t * 0.12f)
-                                alpha = (0.50f + clampedIntensity * 0.42f).coerceIn(0.35f, 0.92f)
+                                alpha = ((0.50f + clampedIntensity * 0.42f) * darkDim).coerceIn(0.22f, 0.92f)
                             }
                             .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(48.dp) else Modifier)
                     )
                 } else {
                     Canvas(Modifier.fillMaxSize()) {
-                        drawRect(Brush.radialGradient(listOf(c1, baseColor)))
+                        drawRect(Brush.radialGradient(listOf(c1.copy(alpha = darkDim), baseColor)))
                     }
                 }
                 // Tonal scrim keeping contrast crisp in both dark & light modes
@@ -377,8 +386,8 @@ fun SonoraAnimatedBackground(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                if (isDark) listOf(baseColor.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.58f), Color.Black.copy(alpha = 0.78f))
-                                else listOf(baseColor.copy(alpha = 0.48f), baseColor.copy(alpha = 0.62f), baseColor.copy(alpha = 0.80f))
+                                if (isDark) listOf(baseColor.copy(alpha = 0.56f), baseColor.copy(alpha = 0.72f), baseColor.copy(alpha = 0.86f))
+                                else listOf(baseColor.copy(alpha = 0.42f), baseColor.copy(alpha = 0.58f), baseColor.copy(alpha = 0.76f))
                             )
                         )
                 )
@@ -412,7 +421,7 @@ fun SonoraAnimatedBackground(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(baseColor.copy(alpha = if (isDark) 0.32f else 0.22f))
+                        .background(baseColor.copy(alpha = if (isDark) 0.45f else 0.22f))
                 )
             }
         }
@@ -427,7 +436,7 @@ fun SonoraAnimatedBackground(
                 Canvas(modifier = modifier.fillMaxSize()) {
                     shader.setFloatUniform("uRes", size.width, size.height)
                     shader.setFloatUniform("uTime", clockState.floatValue)
-                    shader.setFloatUniform("uIntensity", clampedIntensity)
+                    shader.setFloatUniform("uIntensity", effectiveIntensity)
                     shader.setColorUniform("uBase", skyBase.toArgb())
                     shader.setColorUniform("uRibbon1", c1.toArgb())
                     shader.setColorUniform("uRibbon2", c2.toArgb())
@@ -504,7 +513,7 @@ fun SonoraAnimatedBackground(
                         contentDescription = null,
                         shape = RectangleShape,
                         maxDecodePx = 220,
-                        modifier = layerMod
+                        modifier = layerMod.graphicsLayer { alpha = darkDim }
                     )
                 } else {
                     Canvas(layerMod) {
@@ -514,7 +523,7 @@ fun SonoraAnimatedBackground(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(baseColor.copy(alpha = if (isDark) 0.44f else 0.52f))
+                        .background(baseColor.copy(alpha = if (isDark) 0.56f else 0.44f))
                 )
             }
         }
@@ -531,9 +540,9 @@ fun SonoraAnimatedBackground(
                     val w = size.width
                     val h = size.height
                     val t = clockState.floatValue
-                    drawCircle(c1.copy(alpha = 0.85f), radius = w * 0.44f, center = Offset(w * (0.28f + 0.16f * sin(t * 0.3f)), h * (0.26f + 0.14f * cos(t * 0.22f))))
-                    drawCircle(c2.copy(alpha = 0.80f), radius = w * 0.38f, center = Offset(w * (0.76f + 0.14f * cos(t * 0.26f)), h * (0.58f + 0.16f * sin(t * 0.20f))))
-                    drawCircle(c3.copy(alpha = 0.78f), radius = w * 0.34f, center = Offset(w * (0.35f + 0.20f * sin(t * 0.19f + 2f)), h * (0.82f + 0.10f * cos(t * 0.25f))))
+                    drawCircle(c1.copy(alpha = 0.85f * darkDim), radius = w * 0.44f, center = Offset(w * (0.28f + 0.16f * sin(t * 0.3f)), h * (0.26f + 0.14f * cos(t * 0.22f))))
+                    drawCircle(c2.copy(alpha = 0.80f * darkDim), radius = w * 0.38f, center = Offset(w * (0.76f + 0.14f * cos(t * 0.26f)), h * (0.58f + 0.16f * sin(t * 0.20f))))
+                    drawCircle(c3.copy(alpha = 0.78f * darkDim), radius = w * 0.34f, center = Offset(w * (0.35f + 0.20f * sin(t * 0.19f + 2f)), h * (0.82f + 0.10f * cos(t * 0.25f))))
                 }
                 Box(
                     modifier = Modifier
@@ -580,7 +589,7 @@ fun SonoraAnimatedBackground(
                     val cy = seed[1] * h + driftY
                     val radius = minOf(w, h) * seed[2]
                     val col = colors[i % colors.size]
-                    val layerAlpha = (0.14f + (2 - layer) * 0.07f) * (0.55f + clampedIntensity * 0.55f)
+                    val layerAlpha = (0.14f + (2 - layer) * 0.07f) * (0.55f + clampedIntensity * 0.55f) * darkDim
                     drawCircle(
                         brush = Brush.radialGradient(
                             0f to col.copy(alpha = layerAlpha),
@@ -620,7 +629,7 @@ fun SonoraAnimatedBackground(
                     val twinkle = 0.45f + 0.55f * sin(t * 1.4f + seed[4])
                     drawCircle(
                         brush = Brush.radialGradient(
-                            listOf(col.copy(alpha = (0.55f * twinkle * clampedIntensity).coerceIn(0.12f, 0.85f)), Color.Transparent),
+                            listOf(col.copy(alpha = (0.55f * twinkle * effectiveIntensity).coerceIn(0.08f, 0.85f)), Color.Transparent),
                             center = Offset(xBase, y),
                             radius = r * 2.6f
                         ),
@@ -644,9 +653,9 @@ fun SonoraAnimatedBackground(
                 val swell = (maxOf(bass, fallbackEnergy) * 0.14f + 0.03f) * (0.6f + clampedIntensity * 0.8f)
 
                 listOf(
-                    Triple(0.66f, c3.copy(alpha = 0.42f), 0.0f),
-                    Triple(0.74f, c1.copy(alpha = 0.52f), 1.8f),
-                    Triple(0.83f, c2.copy(alpha = 0.58f), 3.2f)
+                    Triple(0.66f, c3.copy(alpha = 0.42f * darkDim), 0.0f),
+                    Triple(0.74f, c1.copy(alpha = 0.52f * darkDim), 1.8f),
+                    Triple(0.83f, c2.copy(alpha = 0.58f * darkDim), 3.2f)
                 ).forEachIndexed { idx, (yBase, col, off) ->
                     path.reset()
                     val basePx = h * yBase
@@ -678,8 +687,8 @@ fun SonoraAnimatedBackground(
                 val warmCone = SonoraColorEngine.lerpOklab(c2, Color(0xFFFFE5B8), if (isDark) 0.28f else 0.18f)
                 drawRect(
                     brush = Brush.radialGradient(
-                        0f to warmCone.copy(alpha = (0.48f * clampedIntensity).coerceIn(0.18f, 0.65f)),
-                        0.45f to c1.copy(alpha = 0.26f * clampedIntensity),
+                        0f to warmCone.copy(alpha = (0.48f * effectiveIntensity).coerceIn(0.12f, 0.65f)),
+                        0.45f to c1.copy(alpha = 0.26f * effectiveIntensity),
                         1f to Color.Transparent,
                         center = Offset(w * 0.5f + sway, h * 0.18f),
                         radius = maxOf(w, h) * 0.72f
@@ -688,7 +697,7 @@ fun SonoraAnimatedBackground(
                 // Soft floor reflection below the cover
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(c1.copy(alpha = 0.22f * clampedIntensity), Color.Transparent),
+                        listOf(c1.copy(alpha = 0.22f * effectiveIntensity), Color.Transparent),
                         center = Offset(w * 0.5f, h * 0.74f),
                         radius = w * 0.52f
                     ),
@@ -718,7 +727,7 @@ fun SonoraAnimatedBackground(
                                     scaleY = scaleVal
                                     translationX = tilt.first * travel
                                     translationY = tilt.second * travel
-                                    alpha = alphaVal * (0.65f + clampedIntensity * 0.55f)
+                                    alpha = alphaVal * (0.65f + clampedIntensity * 0.55f) * darkDim
                                 }
                                 .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur((30 + idx * 14).dp) else Modifier)
                         )
@@ -756,7 +765,7 @@ fun SonoraAnimatedBackground(
                 Canvas(modifier = modifier.fillMaxSize()) {
                     shader.setFloatUniform("uRes", size.width, size.height)
                     shader.setFloatUniform("uTime", clockState.floatValue)
-                    shader.setFloatUniform("uIntensity", clampedIntensity)
+                    shader.setFloatUniform("uIntensity", effectiveIntensity)
                     shader.setColorUniform("uBase", baseColor.toArgb())
                     shader.setColorUniform("uColorA", c1.toArgb())
                     shader.setColorUniform("uColorB", c2.toArgb())
@@ -769,12 +778,12 @@ fun SonoraAnimatedBackground(
                     val h = size.height
                     val t = clockState.floatValue
                     drawCircle(
-                        Brush.radialGradient(listOf(c1.copy(alpha = 0.65f * clampedIntensity), Color.Transparent)),
+                        Brush.radialGradient(listOf(c1.copy(alpha = 0.65f * effectiveIntensity), Color.Transparent)),
                         radius = maxOf(w, h) * 0.65f,
                         center = Offset(w * (0.3f + 0.12f * sin(t * 0.24f)), h * (0.28f + 0.10f * cos(t * 0.20f)))
                     )
                     drawCircle(
-                        Brush.radialGradient(listOf(c2.copy(alpha = 0.55f * clampedIntensity), Color.Transparent)),
+                        Brush.radialGradient(listOf(c2.copy(alpha = 0.55f * effectiveIntensity), Color.Transparent)),
                         radius = maxOf(w, h) * 0.60f,
                         center = Offset(w * (0.72f + 0.12f * cos(t * 0.22f)), h * (0.72f + 0.12f * sin(t * 0.18f)))
                     )

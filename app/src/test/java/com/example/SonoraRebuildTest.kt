@@ -170,16 +170,17 @@ class SonoraRebuildTest {
     }
 
     @Test
-    fun `scan diff honors inclusive and exclusive folder modes and hides recordings`() {
+    fun `scan diff honors selected folders mode and all device mode and hides recordings`() {
         val music = record(1, "Music/Rock")
         val jazz = record(2, "Music/Jazz")
         val voice = record(3, "Recordings/VoiceNotes", filePath = "/storage/emulated/0/Recordings/VoiceNotes/call_1.mp3")
         val shortClip = record(4, "Music/Rock", durationMs = 4_000L)
 
-        val inclusive = ScanDiffEngine.computeDiff(
+        val selectedOnly = ScanDiffEngine.computeDiff(
             existing = emptyList(),
             scannedRecords = listOf(music, jazz, voice, shortClip),
             settings = ScanSettings(
+                musicSourceMode = com.example.core.library.data.prefs.MusicSourceMode.SELECTED_FOLDERS,
                 folderMode = FolderFilterMode.INCLUSIVE,
                 selectedFolders = setOf("Music/Rock"),
                 hideRecordings = true,
@@ -190,12 +191,13 @@ class SonoraRebuildTest {
             startedAtMs = 0L,
             finishedAtMs = 1L
         )
-        assertEquals(listOf(1L), inclusive.tracksToInsert.map { it.mediaStoreId })
+        assertEquals(listOf(1L), selectedOnly.tracksToInsert.map { it.mediaStoreId })
 
-        val exclusive = ScanDiffEngine.computeDiff(
+        val allDevice = ScanDiffEngine.computeDiff(
             existing = emptyList(),
             scannedRecords = listOf(music, jazz, voice),
             settings = ScanSettings(
+                musicSourceMode = com.example.core.library.data.prefs.MusicSourceMode.ALL_DEVICE_MUSIC,
                 folderMode = FolderFilterMode.EXCLUSIVE,
                 selectedFolders = setOf("Music/Jazz"),
                 hideRecordings = true
@@ -204,7 +206,7 @@ class SonoraRebuildTest {
             startedAtMs = 0L,
             finishedAtMs = 1L
         )
-        assertEquals(listOf(1L), exclusive.tracksToInsert.map { it.mediaStoreId })
+        assertEquals(listOf(1L, 2L), allDevice.tracksToInsert.map { it.mediaStoreId })
     }
 
     @Test
