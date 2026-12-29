@@ -36,10 +36,11 @@ object AppModule {
     @Provides
     @Singleton
     fun provideLibraryRepository(
+        @ApplicationContext context: Context,
         database: SonoraDatabase,
         scanner: MediaStoreScanner,
         settingsRepository: SettingsRepository
-    ): LibraryRepository = LibraryRepository(database, scanner, settingsRepository)
+    ): LibraryRepository = LibraryRepository(database, scanner, settingsRepository, context)
 
     @Provides
     @Singleton

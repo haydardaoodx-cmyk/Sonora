@@ -34,7 +34,11 @@ data class ArtistEntry(
 @Immutable
 class ArtistIndex(
     val byKey: Map<String, ArtistEntry> = emptyMap(),
-    val entries: List<ArtistEntry> = emptyList()
+    val entries: List<ArtistEntry> = emptyList(),
+    val tracksByGenre: Map<String, List<TrackEntity>> = emptyMap(),
+    val tracksByComposer: Map<String, List<TrackEntity>> = emptyMap(),
+    val tracksByYear: Map<String, List<TrackEntity>> = emptyMap(),
+    val tracksByAlbum: Map<String, List<TrackEntity>> = emptyMap()
 ) {
     fun lookup(rawArtistName: String, config: MultiValueConfig = MultiValueConfig()): ArtistEntry? {
         val trimmed = rawArtistName.trim()
@@ -48,8 +52,42 @@ class ArtistIndex(
         return null
     }
 
+    fun lookupGenre(raw: String, config: MultiValueConfig = MultiValueConfig()): List<TrackEntity>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.equals("Unknown", true)) return tracksByGenre[UNKNOWN_GENRE_KEY]
+        tracksByGenre[normalizeKey(trimmed)]?.let { return it }
+        val first = MultiValueSplitter.split(trimmed, config).firstOrNull() ?: return null
+        return tracksByGenre[normalizeKey(first)]
+    }
+
+    fun lookupComposer(raw: String, config: MultiValueConfig = MultiValueConfig()): List<TrackEntity>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.equals("Unknown", true)) return tracksByComposer[UNKNOWN_COMPOSER_KEY]
+        tracksByComposer[normalizeKey(trimmed)]?.let { return it }
+        val first = MultiValueSplitter.split(trimmed, config).firstOrNull() ?: return null
+        return tracksByComposer[normalizeKey(first)]
+    }
+
+    fun lookupYear(raw: String): List<TrackEntity>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.equals("Unknown", true)) return tracksByYear[UNKNOWN_YEAR_KEY]
+        return tracksByYear[trimmed]
+    }
+
+    fun lookupAlbum(raw: String): List<TrackEntity>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.equals("Unknown", true) || trimmed.equals("Unknown album", true)) {
+            return tracksByAlbum[UNKNOWN_ALBUM_KEY]
+        }
+        return tracksByAlbum[normalizeKey(trimmed)]
+    }
+
     companion object {
         const val UNKNOWN_KEY = "__unknown_artist__"
+        const val UNKNOWN_GENRE_KEY = "__unknown_genre__"
+        const val UNKNOWN_COMPOSER_KEY = "__unknown_composer__"
+        const val UNKNOWN_YEAR_KEY = "__unknown_year__"
+        const val UNKNOWN_ALBUM_KEY = "__unknown_album__"
         val Empty = ArtistIndex()
 
         fun normalizeKey(raw: String): String =
@@ -59,6 +97,10 @@ class ArtistIndex(
             if (tracks.isEmpty()) return Empty
             val trackBuckets = LinkedHashMap<String, LinkedHashSet<TrackEntity>>()
             val canonicalNames = LinkedHashMap<String, String>()
+            val genreBuckets = HashMap<String, MutableList<TrackEntity>>()
+            val composerBuckets = HashMap<String, MutableList<TrackEntity>>()
+            val yearBuckets = HashMap<String, MutableList<TrackEntity>>()
+            val albumBuckets = HashMap<String, MutableList<TrackEntity>>()
 
             for (track in tracks) {
                 val rawArtistNames = buildList {
@@ -76,6 +118,48 @@ class ArtistIndex(
                         canonicalNames.putIfAbsent(key, name.trim())
                         trackBuckets.getOrPut(key) { LinkedHashSet() }.add(track)
                     }
+                }
+
+                // Pre-index genres
+                if (track.genre.isBlank()) {
+                    genreBuckets.getOrPut(UNKNOWN_GENRE_KEY) { mutableListOf() }.add(track)
+                } else {
+                    val splitGenres = MultiValueSplitter.split(track.genre, config)
+                        .map { normalizeKey(it) }.filter { it.isNotEmpty() }.distinct()
+                    if (splitGenres.isEmpty()) {
+                        genreBuckets.getOrPut(UNKNOWN_GENRE_KEY) { mutableListOf() }.add(track)
+                    } else {
+                        splitGenres.forEach { gk -> genreBuckets.getOrPut(gk) { mutableListOf() }.add(track) }
+                    }
+                    // Also allow exact unsplit genre lookup
+                    val fullGk = normalizeKey(track.genre)
+                    if (fullGk.isNotEmpty() && fullGk !in splitGenres) {
+                        genreBuckets.getOrPut(fullGk) { mutableListOf() }.add(track)
+                    }
+                }
+
+                // Pre-index composers
+                if (track.composer.isBlank()) {
+                    composerBuckets.getOrPut(UNKNOWN_COMPOSER_KEY) { mutableListOf() }.add(track)
+                } else {
+                    val splitComp = MultiValueSplitter.split(track.composer, config)
+                        .map { normalizeKey(it) }.filter { it.isNotEmpty() }.distinct()
+                    splitComp.forEach { ck -> composerBuckets.getOrPut(ck) { mutableListOf() }.add(track) }
+                }
+
+                // Pre-index years
+                val y = track.year
+                if (y == null || y <= 0) {
+                    yearBuckets.getOrPut(UNKNOWN_YEAR_KEY) { mutableListOf() }.add(track)
+                } else {
+                    yearBuckets.getOrPut(y.toString()) { mutableListOf() }.add(track)
+                }
+
+                // Pre-index albums
+                if (track.album.isBlank()) {
+                    albumBuckets.getOrPut(UNKNOWN_ALBUM_KEY) { mutableListOf() }.add(track)
+                } else {
+                    albumBuckets.getOrPut(normalizeKey(track.album)) { mutableListOf() }.add(track)
                 }
             }
 
@@ -138,7 +222,14 @@ class ArtistIndex(
             }
 
             val sortedEntries = map.values.sortedBy { it.displayName.lowercase() }
-            return ArtistIndex(byKey = map, entries = sortedEntries)
+            return ArtistIndex(
+                byKey = map,
+                entries = sortedEntries,
+                tracksByGenre = genreBuckets,
+                tracksByComposer = composerBuckets,
+                tracksByYear = yearBuckets,
+                tracksByAlbum = albumBuckets
+            )
         }
     }
 }

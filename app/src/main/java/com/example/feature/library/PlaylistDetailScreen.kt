@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -190,7 +192,9 @@ fun PlaylistDetailScreen(
     val displayTracks = remember(baseTracks, sortOption) {
         SonoraSorter.sortTracks(baseTracks, sortOption)
     }
-    val canReorder = target is PlaylistDetailTarget.User && !isSmart && sortOption.field == SortField.CUSTOM
+    val isReorderUnlocked = settings.playlistReorderUnlocked
+    val isCustomManual = target is PlaylistDetailTarget.User && !isSmart && sortOption.field == SortField.CUSTOM
+    val canReorder = isCustomManual && isReorderUnlocked
 
     val customCoverPath = if (target is PlaylistDetailTarget.User) {
         settings.playlistCoverUris[target.playlistId]
@@ -237,7 +241,19 @@ fun PlaylistDetailScreen(
         }
     }
 
-    val lazyListState = rememberLazyListState()
+    val scrollKey = "pl_$listKey"
+    val (savedIdx, savedOffset) = remember(scrollKey) { viewModel.getScrollPosition(scrollKey) }
+    val lazyListState = remember(scrollKey) {
+        androidx.compose.foundation.lazy.LazyListState(
+            firstVisibleItemIndex = savedIdx,
+            firstVisibleItemScrollOffset = savedOffset
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(scrollKey, lazyListState) {
+        onDispose {
+            viewModel.saveScrollPosition(scrollKey, lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset)
+        }
+    }
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         if (canReorder && target is PlaylistDetailTarget.User) {
             // Adjust for hero header item at index 0
@@ -270,6 +286,18 @@ fun PlaylistDetailScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                if (isCustomManual) {
+                    IconButton(
+                        onClick = { viewModel.setPlaylistReorderUnlocked(!isReorderUnlocked) },
+                        modifier = Modifier.testTag("playlist_detail_reorder_lock")
+                    ) {
+                        Icon(
+                            imageVector = if (isReorderUnlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                            contentDescription = if (isReorderUnlocked) "Lock custom order" else "Unlock to drag reorder",
+                            tint = if (isReorderUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 SonoraSortPill(
                     listKey = listKey,
                     currentOption = sortOption,

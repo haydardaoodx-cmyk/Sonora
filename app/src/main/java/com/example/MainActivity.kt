@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,6 +84,7 @@ import com.example.core.library.data.db.TrackPlayStatsSummary
 import com.example.core.library.data.prefs.NavTab
 import com.example.core.library.sorting.SortListKeys
 import com.example.core.ui.EditTabsSheet
+import com.example.core.ui.LocalSonoraSelectionOverlaySlot
 import com.example.core.ui.MultiValuePickRequest
 import com.example.core.ui.MultiValuePickerDialog
 import com.example.core.ui.SonoraFloatingBottomBar
@@ -101,6 +103,7 @@ import com.example.feature.more.AudioEngineScreen
 import com.example.feature.more.ScannerScreen
 import com.example.feature.more.SettingsScreen
 import com.example.feature.onboarding.OnboardingScreen
+import com.example.feature.onboarding.SonoraTourGuideOverlay
 import com.example.feature.player.SleepTimerSheet
 import com.example.feature.player.SonoraPlayerOverlay
 import com.example.feature.search.SearchScreen
@@ -365,6 +368,10 @@ fun SonoraAppShell(
         }
     }
 
+    var collapseRequestCounter by remember { mutableIntStateOf(0) }
+    var showTourReplay by remember { mutableStateOf(false) }
+    val selectionOverlaySlot = remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+
     var activeMultiValuePick by remember { mutableStateOf<MultiValuePickRequest?>(null) }
     val openArtistSmart: (String) -> Unit = { raw ->
         openMultiValueOrDirect(
@@ -374,6 +381,7 @@ fun SonoraAppShell(
             icon = Icons.Rounded.Person,
             onShowPicker = { activeMultiValuePick = it },
             onDirect = { picked ->
+                collapseRequestCounter++
                 playlistStack = emptyList()
                 pushEntity(EntityPageTarget(EntityKind.ARTIST, picked))
             }
@@ -387,6 +395,7 @@ fun SonoraAppShell(
             icon = Icons.Rounded.Category,
             onShowPicker = { activeMultiValuePick = it },
             onDirect = { picked ->
+                collapseRequestCounter++
                 playlistStack = emptyList()
                 pushEntity(EntityPageTarget(EntityKind.GENRE, picked))
             }
@@ -400,6 +409,7 @@ fun SonoraAppShell(
             icon = Icons.Rounded.MusicNote,
             onShowPicker = { activeMultiValuePick = it },
             onDirect = { picked ->
+                collapseRequestCounter++
                 playlistStack = emptyList()
                 pushEntity(EntityPageTarget(EntityKind.COMPOSER, picked))
             }
@@ -623,7 +633,11 @@ fun SonoraAppShell(
             onRunBackupNow = viewModel::runManualBackupNow,
             onRestoreBackupUri = viewModel::restoreBackupFromUri,
             onUpdateAudioPreferences = viewModel::updateAudioPreferences,
-            onSetPreferLrcOverEmbedded = viewModel::setPreferLrcOverEmbedded
+            onSetPreferLrcOverEmbedded = viewModel::setPreferLrcOverEmbedded,
+            onReplayTour = {
+                showTourReplay = true
+                popSubScreen()
+            }
         )
 
         AppSubScreen.SCANNER -> ScannerScreen(
@@ -720,7 +734,8 @@ fun SonoraAppShell(
             CompositionLocalProvider(
                 LocalSonoraHazeState provides hazeState,
                 LocalSonoraBackdrop provides layerBackdrop,
-                LocalSonoraSky provides sky
+                LocalSonoraSky provides sky,
+                LocalSonoraSelectionOverlaySlot provides selectionOverlaySlot
             ) {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val useRail = maxWidth >= 600.dp
@@ -870,6 +885,7 @@ fun SonoraAppShell(
                                     )
                                 }
                                 NavTab.HOME -> {
+                                    val (homeScrollIdx, homeScrollOff) = remember { viewModel.getScrollPosition("home") }
                                     HomeScreen(
                                         settings = settings,
                                         counts = counts,
@@ -890,7 +906,10 @@ fun SonoraAppShell(
                                             isSearchOpen = false
                                             activeTab = tab
                                         },
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(),
+                                        initialScrollIndex = homeScrollIdx,
+                                        initialScrollOffset = homeScrollOff,
+                                        onSaveScroll = { idx, off -> viewModel.saveScrollPosition("home", idx, off) }
                                     )
                                 }
                                 else -> {
@@ -1003,6 +1022,7 @@ fun SonoraAppShell(
                                 particlesEnabled = settings.particlesEnabled,
                                 bottomBarInsetDp = bottomBarInset,
                                 expandRequestCounter = expandRequestCounter,
+                                collapseRequestCounter = collapseRequestCounter,
                                 queueSortOption = settings.sortOptionFor(SortListKeys.QUEUE),
                                 onQueueSortChange = { opt -> viewModel.setSortForList(SortListKeys.QUEUE, opt) },
                                 onTogglePlayPause = viewModel::togglePlayPause,
@@ -1077,6 +1097,16 @@ fun SonoraAppShell(
                                 onSelectNowPlayingDesign = { d -> viewModel.updateThemeConfig { it.copy(nowPlayingDesign = d) } },
                                 hasLyrics = currentHasLyrics
                             )
+
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(bottom = if (playback.currentItem != null) bottomBarInset + 84.dp else bottomBarInset + 8.dp)
+                                    .zIndex(90f)
+                            ) {
+                                selectionOverlaySlot.value?.invoke()
+                            }
                         }
                     }
                 }
@@ -1116,6 +1146,19 @@ fun SonoraAppShell(
                 showSleepTimerSheet = false
             },
             onDismiss = { showSleepTimerSheet = false }
+        )
+    }
+
+    AnimatedVisibility(
+        visible = !settings.hasSeenTour || showTourReplay,
+        enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)),
+        exit = fadeOut(spring(stiffness = Spring.StiffnessMedium))
+    ) {
+        SonoraTourGuideOverlay(
+            onFinish = {
+                showTourReplay = false
+                viewModel.setHasSeenTour(true)
+            }
         )
     }
 }

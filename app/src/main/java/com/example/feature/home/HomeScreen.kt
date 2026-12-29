@@ -18,12 +18,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WbTwilight
+import java.util.Calendar
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -74,9 +79,32 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenFolders: () -> Unit,
     onNavigateTab: (NavTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onSaveScroll: ((Int, Int) -> Unit)? = null
 ) {
     val hazeState = LocalSonoraHazeState.current
+    val listState = androidx.compose.runtime.remember {
+        androidx.compose.foundation.lazy.LazyListState(
+            firstVisibleItemIndex = initialScrollIndex,
+            firstVisibleItemScrollOffset = initialScrollOffset
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(listState) {
+        onDispose {
+            onSaveScroll?.invoke(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        }
+    }
+    val greeting = androidx.compose.runtime.remember {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when (hour) {
+            in 5..11 -> Triple("Good morning", "Fresh tracks for your day", Icons.Rounded.WbSunny)
+            in 12..16 -> Triple("Good afternoon", "Keep the rhythm going", Icons.Rounded.WbTwilight)
+            in 17..21 -> Triple("Good evening", "Time to unwind with your music", Icons.Rounded.NightsStay)
+            else -> Triple("Late night listening", "Calm tunes for quiet hours", Icons.Rounded.Bedtime)
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         SonoraAmbientParticles(
@@ -85,6 +113,7 @@ fun HomeScreen(
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier),
@@ -96,7 +125,7 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Header row: 32sp bold title + Settings button
+            // Header row: Time-of-day greeting + Settings button
             item(key = "home_header", contentType = "header") {
                 Row(
                     modifier = Modifier
@@ -106,20 +135,41 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = greeting.third,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = stringResource(R.string.app_name),
+                            text = greeting.first,
                             style = MaterialTheme.typography.headlineLarge.copy(
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.ExtraBold
                             ),
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (counts.trackCount == 0) "Local offline library"
-                            else "${counts.trackCount} tracks ready",
+                            text = if (counts.trackCount == 0) greeting.second
+                            else "${greeting.second} • ${counts.trackCount} tracks",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

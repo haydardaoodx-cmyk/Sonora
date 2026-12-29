@@ -17,6 +17,9 @@ import com.example.core.library.data.db.TrackEntity
 import com.example.core.library.data.db.TrackGenreRelationEntity
 import com.example.core.library.data.db.TrackPersonalStateEntity
 import com.example.core.library.data.prefs.SettingsRepository
+import android.content.Context
+import com.example.core.library.scanner.DiscoveredFolder
+import com.example.core.library.scanner.FileSystemMusicScanner
 import com.example.core.library.scanner.MediaStoreScanner
 import com.example.core.library.scanner.ScanDiffEngine
 import com.example.core.library.scanner.ScanProgress
@@ -44,7 +47,8 @@ data class ScanStatus(
 class LibraryRepository(
     private val database: SonoraDatabase,
     private val scanner: MediaStoreScanner,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val context: Context? = null
 ) {
     private val trackDao = database.trackDao()
     private val personalDao = database.personalStateDao()
@@ -93,7 +97,13 @@ class LibraryRepository(
     fun observePersonalState(fingerprint: String): Flow<TrackPersonalStateEntity?> =
         personalDao.observeState(fingerprint)
 
-    suspend fun discoverAudioFolders() = scanner.discoverAudioFolders()
+    suspend fun discoverAudioFolders(): List<DiscoveredFolder> {
+        if (FileSystemMusicScanner.hasAllFilesAccess()) {
+            val direct = FileSystemMusicScanner.discoverAllMusicFolders(respectNoMedia = false)
+            if (direct.isNotEmpty()) return direct
+        }
+        return scanner.discoverAudioFolders()
+    }
 
     suspend fun runIncrementalScan(
         onProgress: (ScanProgress) -> Unit = {}
@@ -102,11 +112,34 @@ class LibraryRepository(
         try {
             val startedAt = System.currentTimeMillis()
             val scanSettings = settingsRepository.settingsFlow.first().scanSettings
-            val (scannedRecords, noMediaFolders) = scanner.scanDeviceAudio(scanSettings) { prog ->
-                _scanStatus.value = ScanStatus(isScanning = true, progress = prog)
-                onProgress(prog)
-            }
             val existing = trackDao.getAllTracksSnapshot()
+
+            val (scannedRecords, noMediaFolders) = if (
+                context != null && FileSystemMusicScanner.hasAllFilesAccess()
+            ) {
+                val (msRecords, msNoMedia) = runCatching {
+                    scanner.scanDeviceAudio(scanSettings) { }
+                }.getOrDefault(emptyList<com.example.core.library.scanner.ScannedAudioRecord>() to emptySet())
+                val msHints = msRecords
+                    .filter { it.filePath.isNotBlank() }
+                    .associateBy { FileSystemMusicScanner.normalizePathKey(it.filePath) }
+                val (fsRecords, fsNoMedia) = FileSystemMusicScanner.scanAudioFiles(
+                    context = context,
+                    settings = scanSettings,
+                    existingTracks = existing,
+                    mediaStoreHintsByPath = msHints
+                ) { prog ->
+                    _scanStatus.value = ScanStatus(isScanning = true, progress = prog)
+                    onProgress(prog)
+                }
+                if (fsRecords.isNotEmpty()) fsRecords to (fsNoMedia + msNoMedia)
+                else msRecords to msNoMedia
+            } else {
+                scanner.scanDeviceAudio(scanSettings) { prog ->
+                    _scanStatus.value = ScanStatus(isScanning = true, progress = prog)
+                    onProgress(prog)
+                }
+            }
             val finishedAt = System.currentTimeMillis()
 
             val diff = ScanDiffEngine.computeDiff(

@@ -172,6 +172,12 @@ interface PlaylistDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
+    @Query("UPDATE playlists SET name = :name, updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun renamePlaylist(id: Long, name: String, updatedAtMs: Long = System.currentTimeMillis())
+
+    @Query("UPDATE playlists SET isPinned = :isPinned, updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun setPlaylistPinned(id: Long, isPinned: Boolean, updatedAtMs: Long = System.currentTimeMillis())
+
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun deletePlaylist(id: Long)
 }

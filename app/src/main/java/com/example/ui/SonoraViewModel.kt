@@ -458,6 +458,37 @@ class SonoraViewModel @Inject constructor(
         viewModelScope.launch { settingsRepo.setPlaylistCoverUri(playlistId, uri) }
     }
 
+    fun setPlaylistReorderUnlocked(unlocked: Boolean) {
+        viewModelScope.launch { settingsRepo.setPlaylistReorderUnlocked(unlocked) }
+    }
+
+    fun setHasSeenTour(seen: Boolean) {
+        viewModelScope.launch { settingsRepo.setHasSeenTour(seen) }
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            database.playlistDao().renamePlaylist(playlistId, clean)
+        }
+    }
+
+    fun setPlaylistPinned(playlistId: Long, pinned: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.playlistDao().setPlaylistPinned(playlistId, pinned)
+        }
+    }
+
+    private val savedScrollPositions = HashMap<String, Pair<Int, Int>>()
+
+    fun saveScrollPosition(key: String, index: Int, offset: Int) {
+        savedScrollPositions[key] = index to offset
+    }
+
+    fun getScrollPosition(key: String): Pair<Int, Int> =
+        savedScrollPositions[key] ?: (0 to 0)
+
     // Per-list sorting (Phase 7) — sorting Queue never restarts the current track
     fun setSortForList(listKey: String, option: ListSortOption) {
         viewModelScope.launch { settingsRepo.setSortForList(listKey, option) }

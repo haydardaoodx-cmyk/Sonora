@@ -25,20 +25,32 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -151,9 +163,23 @@ fun LibraryScreen(
 ) {
     val context = LocalContext.current
     val hazeState = LocalSonoraHazeState.current
-    val listState = rememberLazyListState()
+    val scrollKey = "lib_${activeTab.id}"
+    val (savedIdx, savedOffset) = remember(scrollKey) { viewModel.getScrollPosition(scrollKey) }
+    val listState = remember(scrollKey) {
+        androidx.compose.foundation.lazy.LazyListState(
+            firstVisibleItemIndex = savedIdx,
+            firstVisibleItemScrollOffset = savedOffset
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(scrollKey, listState) {
+        onDispose {
+            viewModel.saveScrollPosition(scrollKey, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        }
+    }
     var activeDetail by remember { mutableStateOf<LibraryDetail?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var playlistToRename by remember { mutableStateOf<PlaylistSummary?>(null) }
+    var playlistToDelete by remember { mutableStateOf<PlaylistSummary?>(null) }
     var selectedTrackIds by remember(activeTab) { mutableStateOf<Set<Long>>(emptySet()) }
     var showAddToPlaylistSheet by remember { mutableStateOf(false) }
     var showConfirmUnlike by remember { mutableStateOf(false) }
@@ -208,7 +234,11 @@ fun LibraryScreen(
         } else emptyList()
     }
     val haptic = LocalHapticFeedback.current
-    val canReorderPlaylists = activeTab == NavTab.PLAYLISTS && currentSort.field == SortField.CUSTOM && sortedPlaylists.size > 1
+    val isReorderUnlocked = settings.playlistReorderUnlocked
+    val canReorderPlaylists = activeTab == NavTab.PLAYLISTS &&
+        currentSort.field == SortField.CUSTOM &&
+        isReorderUnlocked &&
+        sortedPlaylists.size > 1
     val playlistReorderState = rememberReorderableLazyListState(listState) { from, to ->
         if (canReorderPlaylists) {
             // Item 0 is playlists_system_grid header
@@ -627,12 +657,46 @@ fun LibraryScreen(
                                                 modifier = Modifier.weight(1f).testTag("playlist_sys_recently_added")
                                             )
                                         }
-                                        Text(
-                                            text = "Your playlists",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(start = 4.dp, top = 8.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Your playlists",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            if (currentSort.field == SortField.CUSTOM && sortedPlaylists.size > 1) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (isReorderUnlocked) MaterialTheme.colorScheme.primaryContainer
+                                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    onClick = { viewModel.setPlaylistReorderUnlocked(!isReorderUnlocked) },
+                                                    modifier = Modifier.testTag("playlists_reorder_lock_toggle")
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isReorderUnlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                                                            contentDescription = if (isReorderUnlocked) "Lock order" else "Unlock to reorder",
+                                                            tint = if (isReorderUnlocked) MaterialTheme.colorScheme.onPrimaryContainer
+                                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                        Text(
+                                                            text = if (isReorderUnlocked) "Unlocked" else "Locked",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = if (isReorderUnlocked) MaterialTheme.colorScheme.onPrimaryContainer
+                                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                                 if (sortedPlaylists.isEmpty()) {
@@ -689,6 +753,7 @@ fun LibraryScreen(
                                                     )
                                                 },
                                                 trailing = {
+                                                    var menuExpanded by remember { mutableStateOf(false) }
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                                         if (canReorderPlaylists) {
                                                             IconButton(
@@ -707,8 +772,113 @@ fun LibraryScreen(
                                                                 )
                                                             }
                                                         }
-                                                        IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
-                                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        Box {
+                                                            IconButton(
+                                                                onClick = { menuExpanded = true },
+                                                                modifier = Modifier.testTag("playlist_more_${playlist.id}")
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Rounded.MoreVert,
+                                                                    contentDescription = "Options for ${playlist.name}",
+                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                            DropdownMenu(
+                                                                expanded = menuExpanded,
+                                                                onDismissRequest = { menuExpanded = false }
+                                                            ) {
+                                                                val tracksForAction = if (playlist.isSmart) {
+                                                                    resolvedSmartTracks[playlist.id].orEmpty()
+                                                                } else {
+                                                                    coverTracks
+                                                                }
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Play") },
+                                                                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
+                                                                    enabled = tracksForAction.isNotEmpty(),
+                                                                    onClick = {
+                                                                        menuExpanded = false
+                                                                        onPlayFromList(tracksForAction, 0)
+                                                                    }
+                                                                )
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Shuffle play") },
+                                                                    leadingIcon = { Icon(Icons.Rounded.Shuffle, null) },
+                                                                    enabled = tracksForAction.isNotEmpty(),
+                                                                    onClick = {
+                                                                        menuExpanded = false
+                                                                        onPlayFromList(tracksForAction.shuffled(), 0)
+                                                                    }
+                                                                )
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Add to queue") },
+                                                                    leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) },
+                                                                    enabled = tracksForAction.isNotEmpty(),
+                                                                    onClick = {
+                                                                        menuExpanded = false
+                                                                        viewModel.addToQueueBatch(tracksForAction)
+                                                                    }
+                                                                )
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Open details") },
+                                                                    leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
+                                                                    onClick = {
+                                                                        menuExpanded = false
+                                                                        if (onOpenPlaylistScreen != null) {
+                                                                            onOpenPlaylistScreen(PlaylistDetailTarget.User(playlist.id))
+                                                                        } else {
+                                                                            activeDetail = LibraryDetail.Playlist(playlist)
+                                                                        }
+                                                                    }
+                                                                )
+                                                                HorizontalDivider()
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Rename") },
+                                                                    leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                                                                    onClick = {
+                                                                        menuExpanded = false
+                                                                        playlistToRename = playlist
+                                                                    }
+                                                                )
+                                                                DropdownMenuItem(
+                                                                    text = { Text(if (playlist.isPinned) "Unpin" else "Pin to top") },
+                                                                    leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
+                                                                    onClick = {
+                                                                        menuExpanded = false
+                                                                        viewModel.setPlaylistPinned(playlist.id, !playlist.isPinned)
+                                                                    }
+                                                                )
+                                                                if (customCover != null) {
+                                                                    DropdownMenuItem(
+                                                                        text = { Text("Reset cover to collage") },
+                                                                        leadingIcon = { Icon(Icons.Rounded.Restore, null) },
+                                                                        onClick = {
+                                                                            menuExpanded = false
+                                                                            viewModel.setPlaylistCoverUri(playlist.id, null)
+                                                                        }
+                                                                    )
+                                                                }
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Share tracklist") },
+                                                                    leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                                                                    enabled = tracksForAction.isNotEmpty(),
+                                                                    onClick = {
+                                                                        menuExpanded = false
+                                                                        shareTracks(context, tracksForAction)
+                                                                    }
+                                                                )
+                                                                HorizontalDivider()
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) },
+                                                                    leadingIcon = {
+                                                                        Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error)
+                                                                    },
+                                                                    onClick = {
+                                                                        menuExpanded = false
+                                                                        playlistToDelete = playlist
+                                                                    }
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 },
@@ -804,6 +974,58 @@ fun LibraryScreen(
                 selectedTrackIds = emptySet()
             },
             onDismiss = { showAddToPlaylistSheet = false }
+        )
+    }
+
+    playlistToRename?.let { target ->
+        var nameInput by remember(target) { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { playlistToRename = null },
+            title = { Text("Rename playlist") },
+            text = {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    label = { Text("Playlist name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("rename_playlist_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = nameInput.isNotBlank(),
+                    onClick = {
+                        viewModel.renamePlaylist(target.id, nameInput)
+                        playlistToRename = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistToRename = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    playlistToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { playlistToDelete = null },
+            title = { Text("Delete playlist?") },
+            text = { Text("“${target.name}” will be removed. Your songs and personal tags will stay safe.") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    onClick = {
+                        onDeletePlaylist(target.id)
+                        playlistToDelete = null
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistToDelete = null }) { Text("Cancel") }
+            }
         )
     }
 

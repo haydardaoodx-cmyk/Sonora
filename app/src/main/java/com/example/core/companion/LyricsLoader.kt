@@ -62,16 +62,18 @@ object LyricsLoader {
         safTreeUriString: String,
         preferLrcOverEmbedded: Boolean = true
     ): LyricsBundle = withContext(Dispatchers.IO) {
-        val sidecar = if (safTreeUriString.isNotBlank()) {
-            val baseNames = buildSet {
-                if (filePath.isNotBlank()) add(File(filePath).nameWithoutExtension)
-                if (title.isNotBlank()) add(title.trim())
-            }.filter { it.isNotBlank() }
-            findSidecarInSafTree(context, safTreeUriString, baseNames)
-        } else null
+        val baseNames = buildSet {
+            if (filePath.isNotBlank()) add(File(filePath).nameWithoutExtension.trim())
+            if (title.isNotBlank()) add(title.trim())
+        }.filter { it.isNotBlank() }.toList()
+
+        val sidecar = findSidecarOnDisk(filePath, title, baseNames)
+            ?: if (safTreeUriString.isNotBlank()) {
+                findSidecarInSafTree(context, safTreeUriString, baseNames)
+            } else null
 
         val embedded = if (contentUriString.isNotBlank()) {
-            readEmbeddedLyrics(context, contentUriString)
+            readEmbeddedLyrics(context, contentUriString, filePath)
         } else null
 
         val ordered = if (preferLrcOverEmbedded) listOfNotNull(sidecar, embedded) else listOfNotNull(embedded, sidecar)
@@ -123,9 +125,20 @@ object LyricsLoader {
         preferLrcOverEmbedded = preferLrcOverEmbedded
     ).preferred
 
-    fun readEmbeddedLyrics(context: Context, contentUriString: String): LoadedLyricsResult? {
-        val uri = runCatching { Uri.parse(contentUriString) }.getOrNull() ?: return null
-        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return null
+    fun readEmbeddedLyrics(
+        context: Context,
+        contentUriString: String,
+        filePath: String = ""
+    ): LoadedLyricsResult? {
+        val uri = runCatching { Uri.parse(contentUriString) }.getOrNull()
+        val pfd = uri?.let { runCatching { context.contentResolver.openFileDescriptor(it, "r") }.getOrNull() }
+            ?: filePath.takeIf { it.isNotBlank() }?.let { path ->
+                val f = File(path)
+                if (f.exists() && f.canRead()) {
+                    runCatching { android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
+                } else null
+            }
+            ?: return null
         return pfd.use { descriptor ->
             val metadata = runCatching {
                 descriptor.dup().use { dup ->
@@ -135,8 +148,10 @@ object LyricsLoader {
 
             val map = metadata.propertyMap
             for (targetKey in EMBEDDED_KEYS) {
-                val entry = map.entries.firstOrNull { (k, _) ->
-                    k.equals(targetKey, ignoreCase = true) || k.contains("LYR", ignoreCase = true) && k.equals(targetKey, ignoreCase = true)
+                val entry = map.entries.firstOrNull { (k, v) ->
+                    val up = k.uppercase()
+                    (up == targetKey || up.startsWith("$targetKey:") || up.startsWith("$targetKey ")) &&
+                        v.any { it.isNotBlank() }
                 }
                 val text = entry?.value?.joinToString("\n")?.trim().orEmpty()
                 if (text.isNotEmpty()) {
@@ -160,6 +175,121 @@ object LyricsLoader {
                 null
             }
         }
+    }
+
+    /**
+     * Finds sidecar `.lrc` / `.txt` directly on disk — checks the audio file's own folder,
+     * its `Lyrics/` subfolder, and common storage lyrics folders. Prefers synced `.lrc` files.
+     */
+    internal fun findSidecarOnDisk(
+        filePath: String,
+        title: String,
+        baseNames: List<String>
+    ): LoadedLyricsResult? {
+        val searchDirs = buildList {
+            if (filePath.isNotBlank()) {
+                val parent = runCatching { File(filePath).parentFile }.getOrNull()
+                if (parent != null) {
+                    add(parent)
+                    add(File(parent, "Lyrics"))
+                    add(File(parent, "lyrics"))
+                    parent.parentFile?.let { gp ->
+                        add(File(gp, "Lyrics"))
+                        add(File(gp, "lyrics"))
+                    }
+                }
+            }
+            runCatching {
+                @Suppress("DEPRECATION")
+                val root = android.os.Environment.getExternalStorageDirectory()
+                if (root != null) {
+                    add(File(root, "Music/Lyrics"))
+                    add(File(root, "Lyrics"))
+                    add(File(root, "Download/Lyrics"))
+                    add(File(root, "Music"))
+                }
+            }
+        }.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+            .filter { runCatching { it.isDirectory && it.canRead() }.getOrDefault(false) }
+
+        if (searchDirs.isEmpty()) return null
+
+        val normalizedTargets = buildSet {
+            baseNames.forEach { n ->
+                add(normalizeNameForMatch(n))
+                // Also support stripping leading track numbers like "01 - Title" or "01. Title"
+                val stripped = n.replace(Regex("^\\d{1,3}[\\s._-]+"), "")
+                if (stripped.isNotBlank()) add(normalizeNameForMatch(stripped))
+                // Support "Artist - Title" -> "Title"
+                if (n.contains(" - ")) add(normalizeNameForMatch(n.substringAfter(" - ")))
+            }
+            if (title.isNotBlank()) add(normalizeNameForMatch(title))
+        }.filter { it.isNotBlank() }.toSet()
+
+        val exactTargets = baseNames.map { it.lowercase() }.toSet()
+        var fallbackPlain: File? = null
+
+        for (dir in searchDirs) {
+            // Fast exact checks first
+            for (name in baseNames) {
+                for (ext in listOf("lrc", "LRC", "txt", "TXT")) {
+                    val f = File(dir, "$name.$ext")
+                    if (f.isFile && f.canRead() && f.length() in 1..(2 * 1024 * 1024)) {
+                        val loaded = readFileAsLyrics(f) ?: continue
+                        if (ext.equals("lrc", ignoreCase = true) || hasSyncedTimestamps(loaded.content)) {
+                            return loaded
+                        } else if (fallbackPlain == null) {
+                            fallbackPlain = f
+                        }
+                    }
+                }
+            }
+
+            // Case-insensitive + normalized matching across files in this directory
+            val candidates = runCatching {
+                dir.listFiles { f ->
+                    f.isFile && (f.extension.equals("lrc", true) || f.extension.equals("txt", true))
+                }
+            }.getOrNull() ?: continue
+
+            val sorted = candidates.sortedByDescending { it.extension.equals("lrc", ignoreCase = true) }
+            for (f in sorted) {
+                val base = f.nameWithoutExtension
+                val baseLower = base.lowercase()
+                val baseNorm = normalizeNameForMatch(base)
+                val baseAfterDash = if (base.contains(" - ")) normalizeNameForMatch(base.substringAfter(" - ")) else ""
+                val matched = baseLower in exactTargets ||
+                    baseNorm in normalizedTargets ||
+                    (baseAfterDash.isNotEmpty() && baseAfterDash in normalizedTargets)
+                if (matched && f.length() in 1..(2 * 1024 * 1024)) {
+                    val loaded = readFileAsLyrics(f) ?: continue
+                    if (f.extension.equals("lrc", ignoreCase = true) || hasSyncedTimestamps(loaded.content)) {
+                        return loaded
+                    } else if (fallbackPlain == null) {
+                        fallbackPlain = f
+                    }
+                }
+            }
+        }
+        return fallbackPlain?.let { readFileAsLyrics(it) }
+    }
+
+    internal fun normalizeNameForMatch(raw: String): String =
+        raw.lowercase()
+            .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .trim()
+            .replace(Regex("""\s+"""), " ")
+
+    private fun readFileAsLyrics(file: File): LoadedLyricsResult? {
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (bytes.isEmpty() || bytes.size > 2 * 1024 * 1024) return null
+        val (decoded, charsetName) = decodeBytesWithArabicDetection(bytes)
+        return LoadedLyricsResult(
+            content = decoded,
+            sourceLabel = "Sidecar (${file.name} · $charsetName)",
+            detectedCharset = charsetName
+        )
     }
 
     private fun findSidecarInSafTree(

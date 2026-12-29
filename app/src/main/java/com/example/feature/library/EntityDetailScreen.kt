@@ -149,10 +149,18 @@ fun EntityDetailScreen(
         if (target.kind == EntityKind.ARTIST) artistIndex.lookup(target.name, multiValueConfig) else null
     }
 
-    val matchedTracks = remember(target, artistEntry, allTracks, multiValueConfig) {
-        if (target.kind == EntityKind.ARTIST && artistEntry != null) {
+    val matchedTracks = remember(target, artistEntry, artistIndex, allTracks, multiValueConfig) {
+        (if (target.kind == EntityKind.ARTIST && artistEntry != null) {
             artistEntry.tracks
         } else {
+            when (target.kind) {
+                EntityKind.GENRE -> artistIndex.lookupGenre(target.name, multiValueConfig)
+                EntityKind.COMPOSER -> artistIndex.lookupComposer(target.name, multiValueConfig)
+                EntityKind.YEAR -> artistIndex.lookupYear(target.name)
+                EntityKind.ALBUM -> artistIndex.lookupAlbum(target.name)
+                else -> null
+            }
+        }) ?: run {
             val rawName = target.name.trim()
             val needle = rawName.lowercase()
             val isUnknown = rawName.isEmpty() ||

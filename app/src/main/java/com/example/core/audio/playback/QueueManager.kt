@@ -286,4 +286,52 @@ object QueueOperations {
         }
         return result
     }
+
+    /**
+     * Generates a random shuffle ordering keeping [currentIndex] pinned at index 0.
+     */
+    fun buildRandomShuffleOrder(
+        items: List<QueueItem>,
+        currentIndex: Int,
+        random: Random = Random.Default
+    ): List<QueueItem> {
+        if (items.size <= 1) return items
+        val safeCurrent = currentIndex.coerceIn(0, items.lastIndex)
+        val head = items[safeCurrent]
+        val rest = items.filterIndexed { idx, _ -> idx != safeCurrent }.shuffled(random)
+        return listOf(head) + rest
+    }
+
+    /**
+     * Restores [originalOrder] when Shuffle is turned off, preserving any newly added/removed
+     * items and returning the exact index of [activeInstanceId] inside the restored order.
+     */
+    fun restoreOriginalOrder(
+        originalOrder: List<QueueItem>,
+        currentQueue: List<QueueItem>,
+        activeInstanceId: Long?
+    ): QueueSnapshot {
+        if (currentQueue.isEmpty()) return QueueSnapshot(emptyList(), 0)
+        val currentById = currentQueue.associateBy { it.instanceId }
+        val restored = ArrayList<QueueItem>(currentQueue.size)
+        val seenIds = HashSet<Long>(currentQueue.size)
+
+        for (orig in originalOrder) {
+            val live = currentById[orig.instanceId]
+            if (live != null && seenIds.add(live.instanceId)) {
+                restored.add(live)
+            }
+        }
+        // Keep any tracks appended via Play Next / Add to Queue while shuffled
+        for (live in currentQueue) {
+            if (seenIds.add(live.instanceId)) {
+                restored.add(live)
+            }
+        }
+        val activeIdx = activeInstanceId?.let { id ->
+            restored.indexOfFirst { it.instanceId == id }
+        }?.takeIf { it >= 0 } ?: 0
+        return QueueSnapshot(restored, activeIdx)
+    }
 }
+

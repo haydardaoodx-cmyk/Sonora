@@ -76,6 +76,8 @@ class SonoraPlayerController(
     private var positionPollJob: Job? = null
     private var sleepPollJob: Job? = null
     private var undoSnapshot: QueueSnapshot? = null
+    private var originalUnshuffledQueue: List<QueueItem> = emptyList()
+    private var randomShuffleActive: Boolean = false
     private var smartShuffleActive: Boolean = false
     private var customRepeatMode: SonoraRepeatMode? = null
     private var repeatNCount: Int = 3
@@ -179,7 +181,7 @@ class SonoraPlayerController(
         val dur = mc.duration.takeIf { it > 0L } ?: items.getOrNull(idx)?.durationMs ?: 0L
         val shuffle = when {
             smartShuffleActive -> SonoraShuffleMode.SMART
-            mc.shuffleModeEnabled -> SonoraShuffleMode.RANDOM
+            randomShuffleActive || mc.shuffleModeEnabled -> SonoraShuffleMode.RANDOM
             else -> SonoraShuffleMode.OFF
         }
         val repeat = customRepeatMode ?: when (mc.repeatMode) {
@@ -349,10 +351,14 @@ class SonoraPlayerController(
         }
         val safeStart = startIndex.coerceIn(0, tracks.lastIndex)
         val queueItems = tracks.map { QueueItem.fromTrack(it) }
-        val finalQueue = if (smartShuffleActive) {
-            QueueOperations.buildSmartShuffleOrder(queueItems, safeStart)
-        } else queueItems
-        val finalStart = if (smartShuffleActive) 0 else safeStart
+        originalUnshuffledQueue = queueItems
+        val finalQueue = when {
+            smartShuffleActive -> QueueOperations.buildSmartShuffleOrder(queueItems, safeStart)
+            randomShuffleActive -> QueueOperations.buildRandomShuffleOrder(queueItems, safeStart)
+            else -> queueItems
+        }
+        val finalStart = if (smartShuffleActive || randomShuffleActive) 0 else safeStart
+        mc.shuffleModeEnabled = false
         _state.update { it.copy(playbackError = null) }
         mc.setMediaItems(finalQueue.map(QueueItem::toMediaItem), finalStart, 0L)
         mc.prepare()
@@ -374,6 +380,14 @@ class SonoraPlayerController(
         }
         val res = QueueOperations.playNext(current, mc.currentMediaItemIndex, newItem)
         undoSnapshot = res.undoSnapshot
+        if (originalUnshuffledQueue.isNotEmpty()) {
+            val activeId = current.getOrNull(mc.currentMediaItemIndex)?.instanceId
+            val origIdx = originalUnshuffledQueue.indexOfFirst { it.instanceId == activeId }
+            val mutableOrig = originalUnshuffledQueue.toMutableList()
+            if (origIdx >= 0) mutableOrig.add((origIdx + 1).coerceAtMost(mutableOrig.size), newItem)
+            else mutableOrig.add(newItem)
+            originalUnshuffledQueue = mutableOrig
+        }
         val insertIdx = (mc.currentMediaItemIndex + 1).coerceAtMost(mc.mediaItemCount)
         mc.addMediaItem(insertIdx, newItem.toMediaItem())
         syncFromController(rebuildQueue = true)
@@ -384,6 +398,7 @@ class SonoraPlayerController(
         val current = _state.value.queue
         val newItem = QueueItem.fromTrack(track)
         if (current.isEmpty()) {
+            originalUnshuffledQueue = listOf(newItem)
             mc.setMediaItems(listOf(newItem.toMediaItem()), 0, 0L)
             mc.prepare()
             mc.play()
@@ -392,6 +407,9 @@ class SonoraPlayerController(
         }
         val res = QueueOperations.addToQueue(current, mc.currentMediaItemIndex, newItem)
         undoSnapshot = res.undoSnapshot
+        if (originalUnshuffledQueue.isNotEmpty()) {
+            originalUnshuffledQueue = originalUnshuffledQueue + newItem
+        }
         mc.addMediaItem(newItem.toMediaItem())
         syncFromController(rebuildQueue = true)
     }
@@ -402,6 +420,9 @@ class SonoraPlayerController(
         val res = QueueOperations.moveItem(current, mc.currentMediaItemIndex, fromIndex, toIndex)
         if (res.undoSnapshot == null) return
         undoSnapshot = res.undoSnapshot
+        if (!randomShuffleActive && !smartShuffleActive) {
+            originalUnshuffledQueue = res.items
+        }
         mc.moveMediaItem(fromIndex, toIndex)
         syncFromController(rebuildQueue = true)
     }
@@ -409,9 +430,13 @@ class SonoraPlayerController(
     fun removeQueueItem(index: Int) {
         val mc = controller ?: return
         val current = _state.value.queue
+        val removedId = current.getOrNull(index)?.instanceId
         val res = QueueOperations.removeAt(current, mc.currentMediaItemIndex, index)
         if (res.undoSnapshot == null) return
         undoSnapshot = res.undoSnapshot
+        if (removedId != null && originalUnshuffledQueue.isNotEmpty()) {
+            originalUnshuffledQueue = originalUnshuffledQueue.filterNot { it.instanceId == removedId }
+        }
         mc.removeMediaItem(index)
         syncFromController(rebuildQueue = true)
     }
@@ -523,31 +548,69 @@ class SonoraPlayerController(
 
     fun cycleShuffle() {
         val mc = controller ?: return
+        val current = _state.value.queue
+        val curIdx = mc.currentMediaItemIndex.coerceIn(0, (current.size - 1).coerceAtLeast(0))
+        val activeItem = current.getOrNull(curIdx)
         val next = _state.value.shuffleMode.next()
+
+        // Snapshot original order the first time shuffle turns ON
+        if (!randomShuffleActive && !smartShuffleActive && current.isNotEmpty() && next != SonoraShuffleMode.OFF) {
+            if (originalUnshuffledQueue.isEmpty() || originalUnshuffledQueue.size != current.size) {
+                originalUnshuffledQueue = current
+            }
+        }
+
         when (next) {
             SonoraShuffleMode.OFF -> {
+                randomShuffleActive = false
                 smartShuffleActive = false
                 mc.shuffleModeEnabled = false
+                if (originalUnshuffledQueue.isNotEmpty() && current.size > 1) {
+                    val snap = QueueOperations.restoreOriginalOrder(
+                        originalOrder = originalUnshuffledQueue,
+                        currentQueue = current,
+                        activeInstanceId = activeItem?.instanceId
+                    )
+                    applyQueueOrderAroundActive(mc, curIdx, snap.items, snap.currentIndex)
+                }
             }
             SonoraShuffleMode.RANDOM -> {
+                randomShuffleActive = true
                 smartShuffleActive = false
-                mc.shuffleModeEnabled = true
+                mc.shuffleModeEnabled = false
+                if (current.size > 1) {
+                    val reordered = QueueOperations.buildRandomShuffleOrder(current, curIdx)
+                    applyQueueOrderAroundActive(mc, curIdx, reordered, 0)
+                }
             }
             SonoraShuffleMode.SMART -> {
+                randomShuffleActive = false
                 smartShuffleActive = true
                 mc.shuffleModeEnabled = false
-                val current = _state.value.queue
                 if (current.size > 2) {
-                    val curIdx = mc.currentMediaItemIndex.coerceIn(0, current.lastIndex)
                     val reordered = QueueOperations.buildSmartShuffleOrder(current, curIdx)
-                    // Keep active item (at reordered[0]) playing uninterrupted!
-                    if (curIdx > 0) mc.removeMediaItems(0, curIdx)
-                    if (mc.mediaItemCount > 1) mc.removeMediaItems(1, mc.mediaItemCount)
-                    mc.addMediaItems(1, reordered.drop(1).map(QueueItem::toMediaItem))
+                    applyQueueOrderAroundActive(mc, curIdx, reordered, 0)
                 }
             }
         }
         syncFromController(rebuildQueue = true)
+    }
+
+    private fun applyQueueOrderAroundActive(
+        mc: MediaController,
+        currentActiveIdx: Int,
+        targetOrder: List<QueueItem>,
+        targetActiveIdx: Int
+    ) {
+        if (targetOrder.isEmpty() || mc.mediaItemCount == 0) return
+        val safeCur = currentActiveIdx.coerceIn(0, mc.mediaItemCount - 1)
+        val safeTarget = targetActiveIdx.coerceIn(0, targetOrder.lastIndex)
+        val before = targetOrder.subList(0, safeTarget).map(QueueItem::toMediaItem)
+        val after = targetOrder.subList(safeTarget + 1, targetOrder.size).map(QueueItem::toMediaItem)
+        if (safeCur > 0) mc.removeMediaItems(0, safeCur)
+        if (mc.mediaItemCount > 1) mc.removeMediaItems(1, mc.mediaItemCount)
+        if (before.isNotEmpty()) mc.addMediaItems(0, before)
+        if (after.isNotEmpty()) mc.addMediaItems(before.size + 1, after)
     }
 
     fun cycleRepeat() {

@@ -115,19 +115,19 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Zero-delay bouncy Material press response used on every Now Playing button.
+ * Zero-delay juicy bouncy Material 3 Expressive press response used on every Now Playing button.
  */
 @Composable
 private fun Modifier.instantBouncyPress(
     interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.89f
+    pressedScale: Float = 0.80f
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = if (pressed) 0.7f else 0.50f,
-            stiffness = if (pressed) 1400f else 680f
+            dampingRatio = if (pressed) 0.62f else 0.40f,
+            stiffness = if (pressed) 1150f else 420f
         ),
         label = "instant_bounce_scale"
     )
@@ -431,10 +431,15 @@ private fun TransportControls(
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
     ) {
         val shuffleOn = playback.shuffleMode != SonoraShuffleMode.OFF
-        IconButton(onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            cb.onCycleShuffle()
-        }) {
+        val shuffleInter = remember { MutableInteractionSource() }
+        IconButton(
+            interactionSource = shuffleInter,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                cb.onCycleShuffle()
+            },
+            modifier = Modifier.instantBouncyPress(shuffleInter, 0.78f)
+        ) {
             Icon(
                 Icons.Rounded.Shuffle,
                 contentDescription = "Shuffle: ${playback.shuffleMode.label}",
@@ -494,12 +499,16 @@ private fun TransportControls(
         }
 
         val repeatOn = playback.repeatMode != SonoraRepeatMode.OFF
+        val repeatInter = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
                 .size(48.dp)
+                .instantBouncyPress(repeatInter, 0.78f)
                 .clip(CircleShape)
                 .background(if (repeatOn) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent)
                 .combinedClickable(
+                    interactionSource = repeatInter,
+                    indication = androidx.compose.material3.ripple(),
                     onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); cb.onCycleRepeat() },
                     onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); cb.onLongPressRepeat() }
                 ),
@@ -863,7 +872,7 @@ private fun ExpressiveDesign(
                     modifier = Modifier
                         .weight(1f)
                         .height(74.dp)
-                        .instantBouncyPress(playInter, 0.92f)
+                        .instantBouncyPress(playInter, 0.88f)
                         .testTag("np_play_pause_button")
                 ) {
                     Row(

@@ -559,7 +559,7 @@ fun FontsStudioSheet(
                 val selected = preset == current
                 val disp = remember(preset) { sonoraPreviewDisplayFont(preset) }
                 val body = remember(preset) { sonoraPreviewBodyFont(preset) }
-                val ar = remember { sonoraArabicFallbackFont(600) }
+                val ar = remember { sonoraArabicFallbackFont() }
                 Surface(
                     shape = segmentedCardShape(idx, FontPresetId.entries.size, 22.dp, 8.dp),
                     color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,

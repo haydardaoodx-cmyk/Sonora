@@ -138,4 +138,27 @@ class QueueOperationsTest {
         assertEquals(SonoraRepeatMode.STOP_AFTER_QUEUE, SonoraRepeatMode.fromId("stop_after_queue"))
         assertEquals(SonoraRepeatMode.OFF, SonoraRepeatMode.fromId("unknown"))
     }
+
+    @Test
+    fun buildRandomShuffleOrder_pinsCurrentAndPreservesAllItems() {
+        val queue = listOf(item(1), item(2), item(3), item(4), item(5))
+        val shuffled = QueueOperations.buildRandomShuffleOrder(queue, currentIndex = 2, random = Random(7))
+        assertEquals(3L, shuffled.first().instanceId)
+        assertEquals(queue.map { it.instanceId }.toSet(), shuffled.map { it.instanceId }.toSet())
+        assertEquals(queue.size, shuffled.size)
+    }
+
+    @Test
+    fun restoreOriginalOrder_restoresSequenceAndHandlesAddedRemovedTracks() {
+        val original = listOf(item(1), item(2), item(3), item(4))
+        // Simulate shuffled order where track 2 was removed and track 99 was appended via Add to Queue
+        val liveShuffled = listOf(item(3), item(1), item(4), item(99))
+        val restored = QueueOperations.restoreOriginalOrder(
+            originalOrder = original,
+            currentQueue = liveShuffled,
+            activeInstanceId = 4L
+        )
+        assertEquals(listOf(1L, 3L, 4L, 99L), restored.items.map { it.instanceId })
+        assertEquals(2, restored.currentIndex)
+    }
 }

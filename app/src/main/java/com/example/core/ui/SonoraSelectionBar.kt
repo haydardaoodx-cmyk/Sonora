@@ -69,6 +69,17 @@ import com.example.core.designsystem.segmentedCardShape
 import com.example.core.library.data.db.PlaylistSummary
 import com.example.core.library.data.db.TrackEntity
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.zIndex
+
+/**
+ * Overlay host provided at the app root ABOVE the mini player so hold-to-select
+ * action bars never get hidden behind the mini player on any screen.
+ */
+val LocalSonoraSelectionOverlaySlot = compositionLocalOf<MutableState<(@Composable () -> Unit)?>?> { null }
+
 /**
  * Floating M3 Expressive multi-select action bar that springs up over any list
  * (Songs, Liked, Playlists, System Collections, Artist/Album/Genre/Folder Details, Queue).
@@ -92,19 +103,21 @@ fun SonoraSelectionActionBar(
     removeLabel: String = "Remove",
     modifier: Modifier = Modifier
 ) {
+    val overlaySlot = LocalSonoraSelectionOverlaySlot.current
     val cs = MaterialTheme.colorScheme
-    AnimatedVisibility(
-        visible = selectedCount > 0,
-        enter = slideInVertically(
-            initialOffsetY = { it },
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        ) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-        modifier = modifier
-    ) {
+    val content: @Composable (Modifier) -> Unit = { m ->
+        AnimatedVisibility(
+            visible = selectedCount > 0,
+            enter = slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            modifier = m.zIndex(80f)
+        ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = cs.surfaceContainerHighest,
@@ -236,6 +249,18 @@ fun SonoraSelectionActionBar(
                 }
             }
         }
+        }
+    }
+
+    if (overlaySlot != null && selectedCount > 0) {
+        DisposableEffect(selectedCount, totalCount, favoriteLabel, isAllFavorited, removeLabel) {
+            overlaySlot.value = { content(Modifier) }
+            onDispose {
+                overlaySlot.value = null
+            }
+        }
+    } else if (overlaySlot == null) {
+        content(modifier)
     }
 }
 

@@ -188,9 +188,16 @@ object AlbumArtResolver {
         maxSizePx: Int
     ): Bitmap? {
         return try {
-            loadEmbeddedPicture(context, contentUri, maxSizePx)
+            ThumbnailDiskCache.read(context, contentUri, filePath, albumId, maxSizePx)?.let {
+                return it
+            }
+            val decoded = loadEmbeddedPicture(context, contentUri, maxSizePx)
                 ?: loadFolderCover(filePath, maxSizePx)
                 ?: loadMediaStoreAlbumArt(context, contentUri, albumId, maxSizePx)
+            if (decoded != null) {
+                ThumbnailDiskCache.write(context, contentUri, filePath, albumId, maxSizePx, decoded)
+            }
+            decoded
         } catch (_: OutOfMemoryError) {
             null
         }
@@ -375,7 +382,19 @@ object ArtworkPreloader {
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .build()
             runCatching { loader.enqueue(request) }
-            runCatching { AlbumArtResolver.extractSeedColor(context.applicationContext, uri, path, albumId) }
+            // Also warm Music/.thumbnail disk cache and seed color off the main thread
+            runCatching {
+                val bmp = AlbumArtResolver.loadBitmapDirect(
+                    context = context.applicationContext,
+                    contentUri = uri,
+                    filePath = path,
+                    albumId = albumId,
+                    maxSizePx = nowPlayingPx
+                )
+                if (bmp != null) {
+                    AlbumArtResolver.extractSeedColor(context.applicationContext, uri, path, albumId)
+                }
+            }
         }
     }
 }

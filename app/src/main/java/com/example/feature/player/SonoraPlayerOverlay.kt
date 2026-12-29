@@ -107,6 +107,7 @@ fun SonoraPlayerOverlay(
     particlesEnabled: Boolean,
     bottomBarInsetDp: Dp,
     expandRequestCounter: Int,
+    collapseRequestCounter: Int = 0,
     queueSortOption: ListSortOption,
     onQueueSortChange: (ListSortOption) -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -187,8 +188,8 @@ fun SonoraPlayerOverlay(
             positionalThreshold = { dist: Float -> dist * 0.30f },
             velocityThreshold = { with(density) { 120.dp.toPx() } },
             snapAnimationSpec = spring(
-                dampingRatio = 0.78f,
-                stiffness = 380f
+                dampingRatio = 0.80f,
+                stiffness = 580f
             ),
             decayAnimationSpec = decay
         )
@@ -211,6 +212,12 @@ fun SonoraPlayerOverlay(
     LaunchedEffect(expandRequestCounter) {
         if (expandRequestCounter > 0) {
             draggableState.animateTo(PlayerSheetValue.EXPANDED)
+        }
+    }
+
+    LaunchedEffect(collapseRequestCounter) {
+        if (collapseRequestCounter > 0) {
+            draggableState.animateTo(PlayerSheetValue.COLLAPSED)
         }
     }
 
@@ -422,7 +429,7 @@ fun SonoraPlayerOverlay(
                         onOpenOrganize = { showOrganizeSheet = true },
                         onOpenSongInfo = { showSongInfoSheet = true },
                         onOpenDesignPicker = { showDesignPickerSheet = true },
-                        onOpenArtist = { artist -> collapse(); onOpenArtist(artist) },
+                        onOpenArtist = { artist -> onOpenArtist(artist) },
                         onOpenAlbum = { album -> collapse(); onOpenAlbum(album) }
                     )
                 }
@@ -471,8 +478,8 @@ fun SonoraPlayerOverlay(
                 }
             }
 
-            // Collapsed Mini Player chrome — ONLY composed when visible so it NEVER steals Now Playing taps!
-            if (miniVisible) {
+            // Collapsed Mini Player chrome — strictly disabled the moment expansion begins so it NEVER steals Now Playing taps!
+            if (miniVisible && progressProvider() < 0.22f) {
                 val progressFrac by animateFloatAsState(
                     targetValue = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f),
                     animationSpec = tween(180),
@@ -484,10 +491,14 @@ fun SonoraPlayerOverlay(
                         .height(miniHeightDp)
                         .graphicsLayer {
                             val p = progressProvider()
-                            alpha = (1f - p * 2.4f).coerceIn(0f, 1f)
+                            alpha = (1f - p * 4.5f).coerceIn(0f, 1f)
                             translationY = -p * 18f
                         }
-                        .clickable(enabled = miniInteractive, onClick = expand)
+                        .then(
+                            if (miniInteractive && progressProvider() < 0.05f) {
+                                Modifier.clickable(onClick = expand)
+                            } else Modifier
+                        )
                         .testTag("mini_player_bar")
                 ) {
                     Row(
@@ -652,11 +663,11 @@ fun SonoraPlayerOverlay(
             genre = trackGenre,
             composer = trackComposer,
             assignedMoodNames = moodNames,
-            onOpenArtist = { artist -> collapse(); onOpenArtist(artist) },
+            onOpenArtist = { artist -> onOpenArtist(artist) },
             onOpenAlbum = { album -> collapse(); onOpenAlbum(album) },
             onOpenYear = { year -> collapse(); onOpenYear(year) },
-            onOpenGenre = { g -> collapse(); onOpenGenre(g) },
-            onOpenComposer = { c -> collapse(); onOpenComposer(c) },
+            onOpenGenre = { g -> onOpenGenre(g) },
+            onOpenComposer = { c -> onOpenComposer(c) },
             onOpenMood = { m -> collapse(); onOpenMood(m) },
             onDismiss = { showSongInfoSheet = false }
         )

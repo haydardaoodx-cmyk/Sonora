@@ -160,6 +160,8 @@ data class SonoraSettings(
     val preferLrcOverEmbedded: Boolean = true,
     val playlistOrderIds: List<Long> = emptyList(),
     val playlistCoverUris: Map<Long, String> = emptyMap(),
+    val playlistReorderUnlocked: Boolean = false,
+    val hasSeenTour: Boolean = false,
     val scanSettings: ScanSettings = ScanSettings(),
     val audioPreferences: AudioPreferences = AudioPreferences(),
     val companion: CompanionPreferences = CompanionPreferences(),
@@ -200,6 +202,8 @@ class SettingsRepository(private val context: Context) {
         val PREFER_LRC_OVER_EMBEDDED = booleanPreferencesKey("prefer_lrc_over_embedded")
         val PLAYLIST_ORDER_IDS = stringPreferencesKey("playlist_order_ids")
         val PLAYLIST_COVER_URIS = stringPreferencesKey("playlist_cover_uris")
+        val PLAYLIST_REORDER_UNLOCKED = booleanPreferencesKey("playlist_reorder_unlocked")
+        val HAS_SEEN_TOUR = booleanPreferencesKey("has_seen_tour")
 
         // Phase 7 Per-list sorting ("listKey=field:asc;listKey2=field:desc")
         val SORT_BY_LIST = stringPreferencesKey("sort_by_list")
@@ -285,6 +289,8 @@ class SettingsRepository(private val context: Context) {
             preferLrcOverEmbedded = prefs[Keys.PREFER_LRC_OVER_EMBEDDED] ?: true,
             playlistOrderIds = decodeLongList(prefs[Keys.PLAYLIST_ORDER_IDS]),
             playlistCoverUris = decodePlaylistCoverMap(prefs[Keys.PLAYLIST_COVER_URIS]),
+            playlistReorderUnlocked = prefs[Keys.PLAYLIST_REORDER_UNLOCKED] ?: false,
+            hasSeenTour = prefs[Keys.HAS_SEEN_TOUR] ?: false,
             scanSettings = readScanSettings(prefs),
             audioPreferences = readAudioPreferences(prefs),
             companion = readCompanionPreferences(prefs),
@@ -407,6 +413,18 @@ class SettingsRepository(private val context: Context) {
             val map = decodePlaylistCoverMap(prefs[Keys.PLAYLIST_COVER_URIS]).toMutableMap()
             if (uri.isNullOrBlank()) map.remove(playlistId) else map[playlistId] = uri
             prefs[Keys.PLAYLIST_COVER_URIS] = encodePlaylistCoverMap(map)
+        }
+    }
+
+    suspend fun setPlaylistReorderUnlocked(unlocked: Boolean) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.PLAYLIST_REORDER_UNLOCKED] = unlocked
+        }
+    }
+
+    suspend fun setHasSeenTour(seen: Boolean) {
+        context.sonoraDataStore.edit { prefs ->
+            prefs[Keys.HAS_SEEN_TOUR] = seen
         }
     }
 

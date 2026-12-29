@@ -123,7 +123,14 @@ fun LyricsScreen(
             preferLrcOverEmbedded = preferLrcOverEmbedded
         )
         loadedBundle = bundle
-        if (savedLyrics == null || savedLyrics.lrcContent.isBlank()) {
+        val savedText = savedLyrics?.lrcContent.orEmpty()
+        val savedIsSynced = LyricsLoader.hasSyncedTimestamps(savedText)
+        val lrcIsSynced = bundle.lrcFile?.let { LyricsLoader.hasSyncedTimestamps(it.content) } == true
+        val shouldPreferBundle = savedText.isBlank() ||
+            (!savedIsSynced && bundle.synced != null) ||
+            (preferLrcOverEmbedded && lrcIsSynced && !savedIsSynced)
+
+        if (shouldPreferBundle) {
             val chosen = if (preferSyncedView) {
                 bundle.synced ?: bundle.preferred ?: bundle.plain
             } else {
@@ -137,7 +144,7 @@ fun LyricsScreen(
                 statusMsg = "Loaded from ${chosen.sourceLabel}"
             }
         } else {
-            preferSyncedView = LyricsLoader.hasSyncedTimestamps(savedLyrics.lrcContent)
+            preferSyncedView = savedIsSynced
         }
     }
 

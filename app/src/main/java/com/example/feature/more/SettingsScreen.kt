@@ -100,7 +100,8 @@ fun SettingsScreen(
     onRunBackupNow: () -> Unit = {},
     onRestoreBackupUri: (Uri) -> Unit = {},
     onUpdateAudioPreferences: ((AudioPreferences) -> AudioPreferences) -> Unit = {},
-    onSetPreferLrcOverEmbedded: (Boolean) -> Unit = {}
+    onSetPreferLrcOverEmbedded: (Boolean) -> Unit = {},
+    onReplayTour: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -505,12 +506,21 @@ fun SettingsScreen(
                 item(key = "sec_about") {
                     SettingsSection(title = "About") {
                         SettingsActionRow(
+                            title = "Replay app tour",
+                            subtitle = "Walk through gestures, designs, lyrics & folders",
+                            icon = Icons.Rounded.AutoAwesome,
+                            index = 0,
+                            count = 2,
+                            onClick = onReplayTour,
+                            testTag = "settings_replay_tour_row"
+                        )
+                        SettingsActionRow(
                             title = "About Sonora",
                             subtitle = if (hasCrashLog) "Version ${BuildConfig.VERSION_NAME} • Crash report saved"
                             else "Version ${BuildConfig.VERSION_NAME} • Offline-first",
                             icon = if (hasCrashLog) Icons.Rounded.BugReport else Icons.Rounded.Info,
-                            index = 0,
-                            count = 1,
+                            index = 1,
+                            count = 2,
                             onClick = onOpenAbout,
                             testTag = "settings_about_row"
                         )

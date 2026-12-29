@@ -44,8 +44,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.ui.ThumbnailDiskCache
 import com.example.core.designsystem.segmentedCardShape
 import com.example.core.library.data.ScanStatus
 import com.example.core.library.data.prefs.FolderFilterMode
@@ -71,6 +85,12 @@ fun ScannerScreen(
     onReset: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    var showExplorer by remember { mutableStateOf(false) }
+    val hasAllFiles = remember(discoveredFolders, showExplorer) {
+        ThumbnailDiskCache.hasAllFilesAccess()
+    }
+    val cacheLabel = remember(hasAllFiles) { ThumbnailDiskCache.cacheLocationLabel(context) }
 
     LaunchedEffect(Unit) {
         if (discoveredFolders.isEmpty()) onRefreshFolders()
@@ -134,6 +154,77 @@ fun ScannerScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "all_files_card") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (hasAllFiles) MaterialTheme.colorScheme.tertiaryContainer
+                        else MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Security,
+                                    contentDescription = null,
+                                    tint = if (hasAllFiles) MaterialTheme.colorScheme.onTertiaryContainer
+                                    else MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (hasAllFiles) "All Files Access active" else "Enable All Files Access",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (hasAllFiles) MaterialTheme.colorScheme.onTertiaryContainer
+                                        else MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        text = if (hasAllFiles)
+                                            "Direct music indexer, sidecar .lrc discovery, and $cacheLabel cache ready."
+                                        else
+                                            "Unlocks the mini folder explorer, direct .lrc lyrics, fast indexer & Music/.thumbnail cache.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (hasAllFiles) MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                                        else MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!hasAllFiles && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    Button(
+                                        onClick = {
+                                            val intent = Intent(
+                                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
+                                            runCatching { context.startActivity(intent) }.onFailure {
+                                                runCatching {
+                                                    context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("scanner_grant_all_files_btn")
+                                    ) {
+                                        Text("Grant access")
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = { showExplorer = true },
+                                    modifier = Modifier.testTag("scanner_open_explorer_btn")
+                                ) {
+                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text("Browse folders")
+                                }
                             }
                         }
                     }
@@ -295,5 +386,18 @@ fun ScannerScreen(
                 }
             }
         }
+    }
+
+    if (showExplorer) {
+        MusicFolderExplorerSheet(
+            selectedFolders = scanSettings.selectedFolders,
+            isInclusiveMode = scanSettings.folderMode == FolderFilterMode.INCLUSIVE,
+            onToggleFolder = onToggleFolder,
+            onApplyAndScan = onRunScan,
+            onDismiss = {
+                showExplorer = false
+                onRefreshFolders()
+            }
+        )
     }
 }
